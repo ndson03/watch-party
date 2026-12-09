@@ -29,6 +29,10 @@ function authenticated(handler) {
 }
 
 function registerAccountRoutes(app) {
+  app.post('/auth/logout', authenticated(async (_req, res, _account, token) => {
+    await db.query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
+    res.sendStatus(204);
+  }));
   app.post('/auth/:action', route(async (req, res) => {
     const { action } = req.params;
     const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
@@ -61,10 +65,6 @@ function registerAccountRoutes(app) {
     res.json({ account, token });
   }));
   app.get('/auth/me', authenticated((_req, res, account) => res.json(account)));
-  app.post('/auth/logout', authenticated(async (_req, res, _account, token) => {
-    await db.query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
-    res.sendStatus(204);
-  }));
 }
 
 module.exports = { findSession, authenticated, registerAccountRoutes };
