@@ -5,18 +5,20 @@ import { serverUrl, type RoomEvent } from './partyApi';
 
 type ChatMessage = RoomEvent;
 
-export type PlaybackState = { currentTime: number; isPlaying: boolean; episodeUrl: string };
+export type PlaybackState = { currentTime: number; isPlaying: boolean; episodeUrl: string; selectionVersion?: number };
 type PlaybackEvent = PlaybackState & { type: 'PLAY' | 'PAUSE' | 'SEEK' | 'HEARTBEAT' };
 
 export function usePartyChat(roomId: string | undefined, token: string | undefined, chatVisible: boolean) {
   const socket = useRef<Socket | null>(null);
   const visible = useRef(chatVisible);
   const leader = useRef(false);
+  const pendingEpisode = useRef<string | undefined>(undefined);
   const [playback, setPlayback] = useState<(PlaybackState & { heartbeat: boolean })>();
   const [connected, setConnected] = useState(false);
   const [socketRoomId, setSocketRoomId] = useState<string>();
   const [error, setError] = useState('');
   const [selectedSource, setSelectedSource] = useState<string>();
+  const [sourceVersion, setSourceVersion] = useState(0);
   const [chat, setChat] = useState<{ messages: ChatMessage[]; unread: number; previews: (ChatMessage & { expiresAt: number })[] }>({ messages: [], unread: 0, previews: [] });
   const dismissPreview = useCallback((id: string) => {
     setChat((current) => ({ ...current, previews: current.previews.filter((message) => message.id !== id) }));
@@ -39,6 +41,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     const connection = io(serverUrl, { auth: { token } });
     let initialized = false;
     socket.current = connection;
+    pendingEpisode.current = undefined;
     connection.on('connect', () => {
       if (!initialized) {
         setChat({ messages: [], unread: 0, previews: [] });
@@ -53,7 +56,10 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     connection.on('ROOM_ERROR', setError);
     connection.on('ROOM_HISTORY', (messages: ChatMessage[]) => setChat((current) => ({ ...current, messages })));
     function receive(state: PlaybackState & { playUrl?: string }, heartbeat = false) {
-      if (state.playUrl) setSelectedSource(state.playUrl);
+      if (state.playUrl) {
+        setSelectedSource(state.playUrl);
+        setSourceVersion(typeof state.selectionVersion === 'number' ? state.selectionVersion : (current) => current + 1);
+      }
       if (state.episodeUrl && Number.isFinite(state.currentTime) && typeof state.isPlaying === 'boolean') {
         setPlayback({ ...state, heartbeat });
       } else if (!heartbeat) setPlayback(undefined);
@@ -63,9 +69,17 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
       leader.current = state.isLeader;
       setConnected(true);
       receive(state);
+      const pending = pendingEpisode.current;
+      if (pending) {
+        pendingEpisode.current = undefined;
+        connection.emit('SELECT_EPISODE', { playUrl: pending });
+      }
     });
     connection.on('LEADER_ASSIGNED', (state: { isLeader: boolean }) => { leader.current = state.isLeader; });
-    connection.on('SYNC_COMMAND', (state: PlaybackState) => { leader.current = false; receive(state); });
+    connection.on('SYNC_COMMAND', (state: PlaybackState & { isLeader: boolean; playUrl?: string }) => {
+      leader.current = state.isLeader;
+      receive(state);
+    });
     connection.on('SYNC_HEARTBEAT', (state: PlaybackState) => receive(state, true));
     connection.on('disconnect', () => { leader.current = false; setConnected(false); });
     connection.on('CHAT_MESSAGE', (message: ChatMessage) => {
@@ -119,15 +133,18 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   }
 
   function selectEpisode(playUrl: string) {
-    if (!connected || !socket.current?.connected) return false;
+    pendingEpisode.current = playUrl;
+    setSelectedSource(playUrl);
+    setSourceVersion((current) => current + 1);
+    if (!connected || !socket.current?.connected) return true;
     leader.current = true;
     setPlayback(undefined);
-    setSelectedSource(playUrl);
     socket.current.emit('SELECT_EPISODE', { playUrl });
+    pendingEpisode.current = undefined;
     return true;
   }
 
   const activeRoom = Boolean(roomId && socketRoomId === roomId);
   return { ...chat, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, dismissPreview,
-    playback: activeRoom ? playback : undefined, sendPlayback, selectEpisode };
+    playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode };
 }

@@ -2,7 +2,7 @@ export const serverUrl = process.env.EXPO_PUBLIC_PARTY_SERVER_URL?.replace(/\/$/
 
 export type Account = { id: string; username: string; nickname: string };
 export type RoomSummary = { id: string; isOwner: boolean; closed: boolean; createdAt: string };
-export type RoomEvent = { id: string; roomId: string; senderId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; createdAt: string };
+export type RoomEvent = { id: string; roomId: string; senderId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; episodeUrl?: string | null; position?: number | null; createdAt: string };
 
 export async function partyRequest<T>(path: string, token?: string, body?: object): Promise<T> {
   if (!serverUrl) throw new Error('Chưa cấu hình địa chỉ server Watch Party.');

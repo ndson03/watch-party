@@ -72,12 +72,14 @@ function snapshot(room, socketId) {
   return { ...room.playback, roomId: room.id, leaderId: room.leaderId, isLeader: room.leaderId === socketId };
 }
 
-async function saveEvent(socket, room, kind, content) {
+async function saveEvent(socket, room, kind, content, metadata = {}) {
   const { account } = socket.data;
   const result = await db.query(
     'INSERT INTO room_events (id, room_id, account_id, nickname, kind, content, episode_url, position) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ' +
     'RETURNING id, room_id AS "roomId", account_id AS "accountId", nickname, kind, content, episode_url AS "episodeUrl", position, created_at AS "createdAt"',
-    [crypto.randomUUID(), room.id, account.id, account.nickname, kind, content, room.playback.episodeUrl ?? null, room.playback.currentTime ?? null],
+    [crypto.randomUUID(), room.id, account.id, account.nickname, kind, content,
+      metadata.episodeUrl ?? room.playback.episodeUrl ?? null,
+      metadata.position ?? room.playback.currentTime ?? null],
   );
   io.to(room.id).emit('CHAT_MESSAGE', { ...result.rows[0], senderId: socket.id });
 }
@@ -140,12 +142,20 @@ io.on('connection', (socket) => {
 
   onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl }) => {
     if (typeof playUrl !== 'string' || !/^https:\/\/(?:www\.)?phimfoe\.com\/api\/play\/[a-zA-Z0-9_-]+(?:\?[^#]*)?$/.test(playUrl) ||
-      playUrl.length > 1500 || playUrl === room.playback.playUrl) return;
-    const playback = { playUrl, currentTime: 0, isPlaying: false, updatedAt: Date.now() };
+      playUrl.length > 1500) return;
+    const previousUrl = room.playback.playUrl;
+    const nextUrl = new URL(playUrl);
+    const previousPath = previousUrl ? new URL(previousUrl).pathname : undefined;
+    const content = previousPath === nextUrl.pathname ? 'đã chuyển tập' : 'đã chuyển phim';
+    const playback = { playUrl, currentTime: 0, isPlaying: false,
+      selectionVersion: (Number.isSafeInteger(room.playback.selectionVersion) ? room.playback.selectionVersion : 0) + 1,
+      updatedAt: Date.now() };
     await db.query('UPDATE rooms SET playback = $2 WHERE id = $1', [room.id, playback]);
     room.playback = playback;
     room.leaderId = socket.id;
+    socket.emit('SYNC_COMMAND', snapshot(room, socket.id));
     socket.to(room.id).emit('SYNC_COMMAND', snapshot(room, null));
+    await saveEvent(socket, room, 'activity', content, { episodeUrl: nextUrl.pathname + nextUrl.search, position: 0 });
   });
   onActiveRoom(socket, 'PLAYER_EVENT', async (room, payload) => {
     if (!['PLAY', 'PAUSE', 'SEEK'].includes(payload.type) || !validPlayback(payload) ||

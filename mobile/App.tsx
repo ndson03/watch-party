@@ -38,7 +38,7 @@ function WatchParty() {
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
-  const { messages, unread, previews, connected, error: roomError, send, dismissPreview, playback, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
+  const { messages, unread, previews, connected, error: roomError, send, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
   const partyUrl = selectedSource && playUrlPattern.test(selectedSource) ? selectedSource : undefined;
   const inPlayback = party && Boolean(partyUrl);
   const expanded = inPlayback && landscape;
@@ -148,7 +148,9 @@ function WatchParty() {
 
   function openPlaybackPage(url: string) {
     if (tab !== 'Browser' || !playUrlPattern.test(url)) return;
-    if (roomId) selectEpisode(url);
+    if (roomId) {
+      selectEpisode(url);
+    }
     setTab('Party');
   }
 
@@ -220,6 +222,7 @@ function WatchParty() {
         {partyUrl && <View style={[styles.video, inPlayback && !expanded && { flex: 0, flexShrink: 1, height: width * 9 / 16 }]}>
           {partyUrl && <WebView<unknown>
             ref={partyView}
+            key={`${partyUrl}:${sourceVersion}`}
             source={{ uri: partyUrl }}
             originWhitelist={['https://*']}
             sharedCookiesEnabled
