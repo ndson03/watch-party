@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, type Account, type RoomEvent, type RoomSummary } from './partyApi';
 import { colors } from './theme';
 
@@ -39,10 +39,19 @@ export function usePartyAccount() {
   return { session, restoring, error, authenticate, logout };
 }
 
-function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
+  label: string; onPress: () => void; disabled?: boolean; icon: keyof typeof Feather.glyphMap;
+  variant?: 'primary' | 'secondary' | 'danger';
+}) {
   return (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}>
-      <Text style={styles.text}>{label}</Text>
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[
+      styles.partyButton,
+      variant === 'primary' && styles.partyButtonPrimary,
+      variant === 'danger' && styles.partyButtonDanger,
+      disabled && styles.partyButtonDisabled,
+    ]}>
+      <Feather name={icon} size={16} color={variant === 'primary' ? colors.screen : variant === 'danger' ? '#ffaaaa' : colors.accent} />
+      <Text style={[styles.partyButtonText, variant === 'primary' && styles.partyButtonTextPrimary, variant === 'danger' && styles.partyButtonTextDanger]}>{label}</Text>
     </Pressable>
   );
 }
@@ -247,6 +256,7 @@ export function PartyLobby({ token, roomId, connected, error, onJoin, onLeave, o
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const validCode = /^[A-F0-9]{12}$/.test(code);
   async function create() {
     setBusy(true);
     setFailure('');
@@ -255,39 +265,129 @@ export function PartyLobby({ token, roomId, connected, error, onJoin, onLeave, o
     finally { setBusy(false); }
   }
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Party</Text>
-      {!token ? <Button label="Đăng nhập để tạo hoặc vào phòng" onPress={onProfile} /> : roomId ? (
-        <>
-          <Text style={styles.text}>Mã phòng · {roomId}</Text>
-          {connected && <Button label="Chia sẻ mã phòng" onPress={() => { void Share.share({ message: `Mã phòng Watch Party: ${roomId}` }); }} />}
-          <Button label="Chọn phim trong Browser" onPress={onBrowse} disabled={!connected} />
-          <Button label="Rời phòng" onPress={onLeave} />
-          {!connected && <Text style={styles.muted}>{error || 'Đang kết nối phòng…'}</Text>}
-        </>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.partyContent} keyboardShouldPersistTaps="handled">
+      <View style={styles.partyHeader}>
+        <View style={styles.partyHeaderIcon}><Feather name="film" size={23} color={colors.accent} /></View>
+        <View style={styles.partyHeaderCopy}>
+          <Text style={styles.eyebrow}>WATCH TOGETHER</Text>
+          <Text style={styles.partyTitle}>Phòng xem chung</Text>
+          <Text style={styles.sectionSubtitle}>Xem phim và trò chuyện cùng bạn bè</Text>
+        </View>
+      </View>
+
+      {!token ? (
+        <View style={styles.loginGate}>
+          <View style={styles.emptyIcon}><Feather name="lock" size={21} color={colors.accent} /></View>
+          <Text style={styles.emptyTitle}>Đăng nhập để bắt đầu</Text>
+          <Text style={styles.muted}>Tài khoản giúp lưu phòng bạn tạo, đã tham gia và lịch sử trò chuyện.</Text>
+          <Button label="Đến trang tài khoản" icon="user" variant="primary" onPress={onProfile} />
+        </View>
+      ) : roomId ? (
+        <View style={styles.activePartyCard}>
+          <View style={styles.activePartyTop}>
+            <View style={styles.roomAvatar}><Feather name="users" size={18} color={colors.accent} /></View>
+            <View style={styles.roomIdentity}>
+              <Text style={styles.eyebrow}>PHÒNG HIỆN TẠI</Text>
+              <Text style={styles.activeRoomCode}>{roomId}</Text>
+            </View>
+            <View style={[styles.statusPill, connected ? styles.openPill : styles.closedPill]}>
+              {connected ? <View style={[styles.statusDot, styles.openDot]} /> : <ActivityIndicator size="small" color={colors.muted} />}
+              <Text style={[styles.statusText, connected ? styles.openText : styles.closedText]}>{connected ? 'Đã kết nối' : 'Đang kết nối'}</Text>
+            </View>
+          </View>
+          <View style={styles.partyDivider} />
+          <Text style={styles.activeRoomHint}>Chia sẻ mã này để bạn bè vào cùng phòng. Phòng sẽ tự đóng sau khi mọi người rời đi 10 phút.</Text>
+          <Button label="Chia sẻ mã phòng" icon="share-2" onPress={() => { void Share.share({ message: `Mã phòng Watch Party: ${roomId}` }); }} />
+          <Button label="Chọn phim trong Browser" icon="search" variant="primary" onPress={onBrowse} disabled={!connected} />
+          {!connected && <Text style={styles.connectionHint}>{error || 'Đang kết nối lại với phòng…'}</Text>}
+          <Pressable accessibilityRole="button" onPress={onLeave} style={styles.leaveRoomAction}>
+            <Feather name="log-out" size={15} color={colors.muted} />
+            <Text style={styles.leaveRoomText}>Rời phòng</Text>
+          </Pressable>
+        </View>
       ) : (
         <>
-          <Button label="Tạo phòng" onPress={() => void create()} disabled={busy} />
-          <TextInput style={styles.input} placeholder="Mã phòng" placeholderTextColor={colors.muted} autoCapitalize="characters" value={code} onChangeText={setCode} />
-          <Button label="Tham gia phòng" disabled={!/^[A-Fa-f0-9]{12}$/.test(code.trim()) || busy} onPress={() => onJoin(code.trim().toUpperCase())} />
+          <View style={styles.createRoomCard}>
+            <View style={styles.createRoomIcon}><Feather name="plus" size={20} color={colors.accent} /></View>
+            <Text style={styles.roomActionTitle}>Tạo phòng mới</Text>
+            <Text style={styles.muted}>Mở một phòng riêng và mời bạn bè tham gia bằng mã phòng.</Text>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void create()} style={[styles.createRoomButton, busy && styles.partyButtonDisabled]}>
+              {busy ? <ActivityIndicator size="small" color={colors.screen} /> : <Feather name="plus" size={17} color={colors.screen} />}
+              <Text style={styles.createRoomButtonText}>{busy ? 'Đang tạo phòng…' : 'Tạo phòng'}</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.joinRoomCard}>
+            <View style={styles.joinRoomHeading}>
+              <View style={styles.joinRoomIcon}><Feather name="log-in" size={17} color={colors.accent} /></View>
+              <View style={styles.roomIdentity}>
+                <Text style={styles.roomActionTitle}>Tham gia phòng</Text>
+                <Text style={styles.sectionSubtitle}>Nhập mã 12 ký tự do bạn bè chia sẻ</Text>
+              </View>
+            </View>
+            <View style={styles.codeInputWrap}>
+              <Feather name="hash" size={17} color={colors.muted} />
+              <TextInput
+                accessibilityLabel="Mã phòng"
+                style={styles.codeInput}
+                placeholder="VD: A1B2C3D4E5F6"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={12}
+                value={code}
+                onChangeText={(value) => setCode(value.replace(/[^a-f0-9]/gi, '').toUpperCase())}
+                returnKeyType="go"
+                onSubmitEditing={() => { if (validCode) onJoin(code); }}
+              />
+              {!!code && <Pressable accessibilityRole="button" accessibilityLabel="Xóa mã phòng" onPress={() => setCode('')}><Feather name="x-circle" size={17} color={colors.muted} /></Pressable>}
+            </View>
+            <Text style={styles.codeHint}>{validCode ? 'Mã hợp lệ, bạn có thể vào phòng.' : `Còn ${12 - code.length} ký tự`}</Text>
+            <Button label="Tham gia phòng" icon="arrow-right" variant="primary" disabled={!validCode} onPress={() => onJoin(code)} />
+          </View>
         </>
       )}
-      {failure && <Text style={styles.muted}>{failure}</Text>}
+      {failure && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color="#ff9c9c" /><Text style={styles.errorText}>{failure}</Text></View>}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { padding: 20, gap: 10 },
+  partyContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 16 },
   profileContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 18 },
-  title: { color: colors.text, fontSize: 20, fontWeight: '600' },
-  text: { color: colors.text },
   muted: { color: colors.muted },
-  button: { alignItems: 'center', padding: 11, borderRadius: 8, backgroundColor: colors.selected },
-  disabled: { opacity: 0.5 },
-  input: { color: colors.text, backgroundColor: colors.surface, padding: 12, borderRadius: 8 },
-  room: { backgroundColor: colors.panel, borderRadius: 8, padding: 10, gap: 8 },
+  partyHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 2, paddingBottom: 2 },
+  partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: 'rgba(174,186,255,0.13)', borderWidth: 1, borderColor: 'rgba(174,186,255,0.2)' },
+  partyHeaderCopy: { flex: 1, gap: 3 },
+  partyTitle: { color: colors.text, fontSize: 21, fontWeight: '700' },
+  loginGate: { alignItems: 'center', gap: 12, padding: 22, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  partyButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14, borderRadius: 13, backgroundColor: colors.surface },
+  partyButtonPrimary: { backgroundColor: colors.accent },
+  partyButtonDanger: { backgroundColor: 'rgba(185,28,44,0.12)' },
+  partyButtonDisabled: { opacity: 0.48 },
+  partyButtonText: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  partyButtonTextPrimary: { color: colors.screen, fontWeight: '700' },
+  partyButtonTextDanger: { color: '#ffaaaa' },
+  activePartyCard: { padding: 16, gap: 13, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.18)' },
+  activePartyTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  activeRoomCode: { color: colors.text, fontSize: 17, fontWeight: '800', letterSpacing: 1.5, marginTop: 3 },
+  partyDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.08)' },
+  activeRoomHint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  connectionHint: { color: colors.muted, fontSize: 11, textAlign: 'center' },
+  leaveRoomAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 4 },
+  leaveRoomText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
+  createRoomCard: { padding: 17, gap: 10, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.16)' },
+  createRoomIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: 'rgba(174,186,255,0.13)' },
+  roomActionTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  createRoomButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 3, borderRadius: 13, backgroundColor: colors.accent },
+  createRoomButtonText: { color: colors.screen, fontSize: 13, fontWeight: '700' },
+  joinRoomCard: { padding: 17, gap: 12, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  joinRoomHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  joinRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.12)' },
+  codeInputWrap: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  codeInput: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1.1, paddingVertical: 10 },
+  codeHint: { color: colors.muted, fontSize: 11, marginTop: -5 },
   loadingCard: { minHeight: 120, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   profileHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 13, padding: 18, borderRadius: 20,
