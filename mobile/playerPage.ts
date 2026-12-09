@@ -1,0 +1,216 @@
+import { playerIcons, playerSkin } from './playerSkin';
+
+export const SITE = 'https://phimfoe.com/';
+export const siteUrlPattern = /^https:\/\/(?:www\.)?phimfoe\.com(?:[/?#]|$)/;
+export const playUrlPattern = /^https:\/\/(?:www\.)?phimfoe\.com\/api\/play\/[^/?#]+(?:[/?#]|$)/;
+
+export const browserPlaybackScript = `
+  (() => {
+    if (!${siteUrlPattern}.test(location.href) || window.watchPartyBrowserListening) return;
+    window.watchPartyBrowserListening = true;
+    const style = document.createElement('style');
+    style.textContent = 'header a.logo, aside .logo, nav a.logo, footer { display: none !important; }';
+    document.head.append(style);
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest?.('a[href]');
+      if (!link || !${playUrlPattern}.test(link.href)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      window.ReactNativeWebView.postMessage(link.href);
+    }, true);
+  })();
+  true;
+`;
+
+export function playerPageScript(landscape: boolean, chatVisible: boolean, unread: number) {
+  return `
+    (() => {
+      if (!${siteUrlPattern}.test(location.href)) return;
+
+      if (!window.watchPartySetPlayerOnly) {
+        const marker = 'data-watch-party-player';
+        const style = document.createElement('style');
+        style.textContent = \`
+          html:has([data-watch-party-player]) { overflow: hidden !important; background: black !important; }
+          body:has([data-watch-party-player]) { visibility: hidden !important; }
+          body :has([data-watch-party-player]) {
+            overflow: visible !important;
+            transform: none !important;
+            filter: none !important;
+            contain: none !important;
+          }
+          :is(body:has([data-watch-party-player]), body :has([data-watch-party-player])) > :not([data-watch-party-player], :has([data-watch-party-player])),
+          :is(body:has([data-watch-party-player]), body :has([data-watch-party-player])) > :not([data-watch-party-player], :has([data-watch-party-player])) * {
+            visibility: hidden !important;
+            pointer-events: none !important;
+          }
+          [data-watch-party-player] {
+            visibility: visible !important;
+            position: fixed !important;
+            inset: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            max-width: none !important;
+            max-height: none !important;
+            z-index: 2147483647 !important;
+            background: black !important;
+          }
+          video[data-watch-party-player], [data-watch-party-player] video {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: contain !important;
+          }
+        \` + ${JSON.stringify(playerSkin)};
+        const icons = ${JSON.stringify(playerIcons)};
+
+        let player;
+        let chatButton;
+        let unreadBadge;
+        let landscapeMode = false;
+        let chatOpen = false;
+        let unreadCount = 0;
+        let frame;
+        const configuredPlayers = new WeakSet();
+        let lastFullscreenRequest = -Infinity;
+
+        function clearPlayer() {
+          player?.removeAttribute(marker);
+          chatButton?.remove();
+          player = chatButton = unreadBadge = undefined;
+        }
+
+        function setIcon(button, name) {
+          const namespace = 'http://www.w3.org/2000/svg';
+          const svg = document.createElementNS(namespace, 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24');
+          svg.setAttribute('aria-hidden', 'true');
+          const path = document.createElementNS(namespace, 'path');
+          path.setAttribute('d', icons[name]);
+          path.setAttribute('fill', 'none');
+          path.setAttribute('stroke', 'currentColor');
+          path.setAttribute('stroke-width', '1.8');
+          path.setAttribute('stroke-linecap', 'round');
+          path.setAttribute('stroke-linejoin', 'round');
+          svg.append(path);
+          button.replaceChildren(svg);
+        }
+
+        function updateChatButton() {
+          if (!player || !landscapeMode) {
+            chatButton?.remove();
+            chatButton = unreadBadge = undefined;
+            return;
+          }
+          if (chatButton?.parentElement !== player) {
+            chatButton?.remove();
+            chatButton = document.createElement('button');
+            chatButton.type = 'button';
+            chatButton.className = 'vjs-button watch-party-control';
+            unreadBadge = document.createElement('span');
+            unreadBadge.className = 'watch-party-unread';
+            unreadBadge.setAttribute('aria-hidden', 'true');
+            chatButton.addEventListener('click', (event) => {
+              event.stopPropagation();
+              window.ReactNativeWebView.postMessage('party-toggle-chat');
+            });
+            player.append(chatButton);
+          }
+          const icon = chatOpen ? 'chatOff' : 'chat';
+          if (chatButton.dataset.icon !== icon) {
+            chatButton.dataset.icon = icon;
+            setIcon(chatButton, icon);
+            chatButton.append(unreadBadge);
+          }
+          const badgeLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+          if (unreadBadge.textContent !== badgeLabel) unreadBadge.textContent = badgeLabel;
+          unreadBadge.hidden = unreadCount === 0;
+          chatButton.setAttribute('aria-expanded', String(chatOpen));
+          chatButton.title = chatOpen ? 'Ẩn chat' : 'Mở chat';
+          chatButton.setAttribute('aria-label', chatButton.title + (unreadCount ? ', ' + unreadCount + ' tin chưa đọc' : ''));
+        }
+
+        function connectFullscreen(target) {
+          const instance = target.player;
+          if (!instance?.requestFullscreen || configuredPlayers.has(instance)) return;
+          instance.requestFullscreen = () => {
+            const now = performance.now();
+            // Video.js may receive both a tap and its follow-up click on Android.
+            if (now - lastFullscreenRequest >= 700) {
+              lastFullscreenRequest = now;
+              window.ReactNativeWebView.postMessage(landscapeMode ? 'party-collapse' : 'party-expand');
+            }
+            return Promise.resolve();
+          };
+          configuredPlayers.add(instance);
+        }
+
+        function updateFullscreenButton(target) {
+          const button = target.querySelector('.vjs-fullscreen-control');
+          const mode = landscapeMode ? 'exit' : 'enter';
+          if (!button || button.dataset.watchPartyFullscreen === mode) return;
+          button.dataset.watchPartyFullscreen = mode;
+
+          const control = target.player?.getChild?.('controlBar')?.getChild?.('fullscreenToggle');
+          if (control?.controlText) {
+            control.controlText(landscapeMode ? 'Exit Fullscreen' : 'Fullscreen');
+            control.setIcon?.('fullscreen-' + mode);
+          } else {
+            const label = landscapeMode ? 'Thu nhỏ' : 'Toàn màn hình';
+            button.title = label;
+            const text = button.querySelector('.vjs-control-text');
+            if (text) text.textContent = label;
+          }
+        }
+
+        function findPlayer() {
+          const target = document.querySelector('.video-js video.vjs-tech')?.closest('.video-js');
+          if (!target) {
+            if (player) {
+              clearPlayer();
+              window.ReactNativeWebView.postMessage('party-player-missing');
+            }
+            return;
+          }
+          if (!target.hasAttribute('data-watch-party-skin')) target.setAttribute('data-watch-party-skin', '');
+          connectFullscreen(target);
+          updateFullscreenButton(target);
+          if (target === player) {
+            updateChatButton();
+            return;
+          }
+          clearPlayer();
+          player = target;
+          player.setAttribute(marker, '');
+          updateChatButton();
+          window.ReactNativeWebView.postMessage('party-player-ready');
+        }
+
+        window.watchPartySetPlayerOnly = (isLandscape, showChat, pendingMessages) => {
+          landscapeMode = isLandscape;
+          chatOpen = showChat;
+          unreadCount = pendingMessages;
+          if (!style.isConnected) document.head.append(style);
+          findPlayer();
+        };
+
+        const observer = new MutationObserver(() => {
+          if (frame !== undefined) return;
+          frame = requestAnimationFrame(() => {
+            frame = undefined;
+            findPlayer();
+          });
+        });
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+      }
+
+      window.watchPartySetPlayerOnly(${landscape}, ${chatVisible}, ${unread});
+    })();
+    true;
+  `;
+}
+
