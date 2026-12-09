@@ -269,34 +269,75 @@ function WatchParty() {
 
         {chatVisible && (
           <View style={[styles.chat, expanded && { flex: 0, width: Math.max(200, width * 0.3) }, typingInChat && styles.chatTyping]}>
-            {!typingInChat && <Text style={styles.heading}>Chat</Text>}
+            {!typingInChat && (
+              <View style={styles.chatHeader}>
+                <View style={styles.chatHeadingGroup}>
+                  <View style={styles.chatHeaderIcon}><Feather name="message-circle" size={17} color={colors.accent} /></View>
+                  <View>
+                    <Text style={styles.chatTitle}>Trò chuyện</Text>
+                    <View style={styles.chatStatusRow}>
+                      <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : roomError ? styles.chatStatusOffline : styles.chatStatusConnecting]} />
+                      <Text style={styles.chatStatusText}>{connected ? 'Đã kết nối' : roomError ? 'Mất kết nối' : 'Đang kết nối'}</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            )}
             {!connected && (
-              <Text style={styles.hint}>{roomError || 'Đang kết nối phòng…'}</Text>
+              <Text style={styles.chatConnectionHint}>{roomError || 'Đang kết nối lại với phòng…'}</Text>
             )}
             <ScrollView
               ref={chatList}
               style={styles.messages}
+              contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
               onContentSizeChange={() => chatList.current?.scrollToEnd({ animated: false })}
             >
-              {messages.map((message) => (
-                <Text key={message.id} style={styles.message}>
-                  <Text style={styles.sender}>{message.nickname} </Text>{message.content}
-                </Text>
-              ))}
+              {!messages.length ? (
+                <View style={styles.chatEmpty}>
+                  <View style={styles.chatEmptyIcon}><Feather name="message-square" size={20} color={colors.accent} /></View>
+                  <Text style={styles.chatEmptyTitle}>Bắt đầu cuộc trò chuyện</Text>
+                  <Text style={styles.chatEmptyHint}>Tin nhắn và hoạt động xem phim sẽ hiện ở đây.</Text>
+                </View>
+              ) : messages.map((message) => {
+                const activity = message.kind === 'activity';
+                const ownMessage = !activity && message.accountId === account.session?.account.id;
+                const time = new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                if (activity) {
+                  return (
+                    <View key={message.id} style={styles.activityMessage}>
+                      <Feather name="activity" size={13} color={colors.accent} />
+                      <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
+                      <Text style={styles.activityTime}>{time}</Text>
+                    </View>
+                  );
+                }
+                return (
+                  <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
+                    <View style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
+                      {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
+                      <Text style={[styles.chatMessageText, ownMessage && styles.chatMessageTextOwn]}>{message.content}</Text>
+                      <Text style={[styles.chatMessageTime, ownMessage && styles.chatMessageTimeOwn]}>{time}</Text>
+                    </View>
+                  </View>
+                );
+              })}
             </ScrollView>
-            <TextInput
-              accessibilityLabel="Tin nhắn"
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Nhập tin nhắn…"
-              placeholderTextColor="#a0a6b7"
-              editable={connected}
-              maxLength={1000}
-              disableFullscreenUI
-              submitBehavior="submit"
-              onSubmitEditing={() => { if (send(draft)) setDraft(''); }}
-              style={styles.input}
-            />
+            <View style={styles.composer}>
+              <Feather name="edit-3" size={16} color={colors.muted} />
+              <TextInput
+                accessibilityLabel="Tin nhắn"
+                value={draft}
+                onChangeText={setDraft}
+                placeholder={connected ? 'Nhập tin nhắn…' : 'Đang chờ kết nối…'}
+                placeholderTextColor={colors.muted}
+                editable={connected}
+                maxLength={1000}
+                disableFullscreenUI
+                submitBehavior="submit"
+                onSubmitEditing={() => { if (send(draft)) setDraft(''); }}
+                style={styles.composerInput}
+              />
+            </View>
           </View>
         )}
       </KeyboardAvoidingView>
@@ -336,16 +377,46 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   horizontal: { flexDirection: 'row' },
   video: { flex: 1, backgroundColor: '#000' },
-  chat: { flex: 1, padding: 14, backgroundColor: colors.panel },
-  chatTyping: { minHeight: 60, paddingVertical: 8 },
+  chat: { flex: 1, padding: 12, backgroundColor: colors.panel },
+  chatTyping: { minHeight: 58, paddingVertical: 6 },
+  chatHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
+  chatHeadingGroup: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  chatHeaderIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.13)' },
+  chatTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  chatStatusDot: { width: 6, height: 6, borderRadius: 3 },
+  chatStatusOnline: { backgroundColor: '#4ade80' },
+  chatStatusConnecting: { backgroundColor: '#fbbf24' },
+  chatStatusOffline: { backgroundColor: '#f87171' },
+  chatStatusText: { color: colors.muted, fontSize: 10 },
+  chatConnectionHint: { color: colors.muted, fontSize: 11, marginBottom: 6 },
   heading: { color: colors.text, fontSize: 19, fontWeight: '600', marginBottom: 8 },
   hint: { color: colors.muted, fontSize: 14 },
   error: { ...StyleSheet.absoluteFill, backgroundColor: colors.panel, padding: 16, justifyContent: 'center' },
   retry: { alignSelf: 'flex-start', marginTop: 12, padding: 10, borderRadius: 8, backgroundColor: colors.selected },
-  input: { color: colors.text, backgroundColor: colors.surface, borderRadius: 8, padding: 12 },
   messages: { flex: 1, marginBottom: 8 },
-  message: { color: colors.text, paddingVertical: 3 },
-  sender: { color: colors.accent, fontWeight: '600' },
+  messagesContent: { gap: 8, paddingVertical: 3 },
+  messagesEmptyContent: { flexGrow: 1, justifyContent: 'center' },
+  chatEmpty: { alignItems: 'center', gap: 8, paddingHorizontal: 10 },
+  chatEmptyIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: 'rgba(174,186,255,0.12)' },
+  chatEmptyTitle: { color: colors.text, fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  chatEmptyHint: { color: colors.muted, fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  chatMessageRow: { flexDirection: 'row', justifyContent: 'flex-start' },
+  chatMessageRowOwn: { justifyContent: 'flex-end' },
+  chatBubble: { maxWidth: '88%', paddingHorizontal: 11, paddingTop: 8, paddingBottom: 5, borderRadius: 15, gap: 3 },
+  chatBubbleOther: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
+  chatBubbleOwn: { backgroundColor: 'rgba(174,186,255,0.17)', borderBottomRightRadius: 5 },
+  chatSender: { color: colors.accent, fontSize: 10, fontWeight: '700' },
+  chatMessageText: { color: colors.text, fontSize: 13, lineHeight: 18 },
+  chatMessageTextOwn: { color: '#f2f3ff' },
+  chatMessageTime: { alignSelf: 'flex-end', color: colors.muted, fontSize: 9 },
+  chatMessageTimeOwn: { color: 'rgba(232,235,255,0.62)' },
+  activityMessage: { maxWidth: '100%', flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.09)' },
+  activityMessageText: { flexShrink: 1, color: colors.muted, fontSize: 10, lineHeight: 15 },
+  activitySender: { color: colors.accent, fontWeight: '700' },
+  activityTime: { color: colors.muted, fontSize: 8 },
+  composer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.screen, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  composerInput: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 9 },
   tabs: {
     flexDirection: 'row', marginHorizontal: 14, marginBottom: 8, padding: 5, gap: 5,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', borderRadius: 20,
