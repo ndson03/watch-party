@@ -70,14 +70,22 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     connection.on('disconnect', () => { leader.current = false; setConnected(false); });
     connection.on('CHAT_MESSAGE', (message: ChatMessage) => {
       if (message.roomId !== roomId) return;
-      const receivedUnread = message.kind === 'chat' && message.senderId !== connection.id && (!visible.current || AppState.currentState !== 'active');
+      const remoteEvent = message.senderId !== connection.id;
+      const shouldPreview = remoteEvent && (!visible.current || AppState.currentState !== 'active');
+      const receivedUnread = shouldPreview && message.kind === 'chat';
       const expiresAt = Date.now() + 5000;
       setChat((current) => {
         if (current.messages.some(({ id }) => id === message.id)) return current;
         return {
           messages: [...current.messages, message],
           unread: current.unread + Number(receivedUnread),
-          previews: receivedUnread ? [...current.previews.slice(-2), { ...message, expiresAt }] : current.previews,
+          previews: shouldPreview
+            ? [...current.previews.slice(-2), {
+              ...message,
+              content: message.kind === 'activity' ? `${message.nickname} ${message.content}` : message.content,
+              expiresAt,
+            }]
+            : current.previews,
         };
       });
     });
