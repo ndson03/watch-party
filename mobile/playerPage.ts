@@ -22,7 +22,8 @@ export const browserPlaybackScript = `
   true;
 `;
 
-export function playerPageScript(landscape: boolean, chatVisible: boolean, unread: number) {
+export function playerPageScript(landscape: boolean, chatVisible: boolean, unread: number, previews: { id: string; content: string; expiresAt: number }[] = []) {
+  const previewData = previews.map(({ id, content, expiresAt }) => ({ id, content, expiresAt }));
   return `
     (() => {
       if (!${siteUrlPattern}.test(location.href)) return;
@@ -74,6 +75,10 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         let landscapeMode = false;
         let chatOpen = false;
         let unreadCount = 0;
+        let previews = [];
+        const previewList = document.createElement('div');
+        previewList.className = 'watch-party-previews';
+        const previewItems = new Map();
         let frame;
         const configuredPlayers = new WeakSet();
         let lastFullscreenRequest = -Infinity;
@@ -81,7 +86,34 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         function clearPlayer() {
           player?.removeAttribute(marker);
           chatButton?.remove();
+          previewList.remove();
           player = chatButton = unreadBadge = undefined;
+        }
+
+        function updatePreviews() {
+          for (const [id, item] of previewItems) {
+            if (previews.some((message) => message.id === id)) continue;
+            clearTimeout(item.timer);
+            item.node.remove();
+            previewItems.delete(id);
+          }
+          if (!player) return;
+          if (previewList.parentElement !== player) player.append(previewList);
+          previewList.style.visibility = landscapeMode && !chatOpen ? 'visible' : 'hidden';
+          for (const { id, content, expiresAt } of previews) {
+            if (previewItems.has(id)) continue;
+            const remaining = Math.max(0, expiresAt - Date.now());
+            const node = document.createElement('div');
+            node.className = 'watch-party-preview';
+            node.textContent = content;
+            node.style.animationDelay = '-' + (5000 - remaining) + 'ms';
+            if (remaining) previewList.append(node);
+            const timer = setTimeout(() => {
+              node.remove();
+              window.ReactNativeWebView.postMessage('party-preview-ended:' + id);
+            }, remaining);
+            previewItems.set(id, { node, timer });
+          }
         }
 
         function setIcon(button, name) {
@@ -181,19 +213,22 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
           updateFullscreenButton(target);
           if (target === player) {
             updateChatButton();
+            updatePreviews();
             return;
           }
           clearPlayer();
           player = target;
           player.setAttribute(marker, '');
           updateChatButton();
+          updatePreviews();
           window.ReactNativeWebView.postMessage('party-player-ready');
         }
 
-        window.watchPartySetPlayerOnly = (isLandscape, showChat, pendingMessages) => {
+        window.watchPartySetPlayerOnly = (isLandscape, showChat, pendingMessages, incomingPreviews) => {
           landscapeMode = isLandscape;
           chatOpen = showChat;
           unreadCount = pendingMessages;
+          previews = incomingPreviews;
           if (!style.isConnected) document.head.append(style);
           findPlayer();
         };
@@ -208,7 +243,7 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
       }
 
-      window.watchPartySetPlayerOnly(${landscape}, ${chatVisible}, ${unread});
+      window.watchPartySetPlayerOnly(${landscape}, ${chatVisible}, ${unread}, ${JSON.stringify(previewData)});
     })();
     true;
   `;

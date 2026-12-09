@@ -6,6 +6,44 @@ export const playerIcons = {
 };
 
 export const playerSkin = `
+  [data-watch-party-skin] > .watch-party-previews {
+    position: absolute;
+    inset: 58px 10px 40px auto;
+    z-index: 5;
+    max-width: 45%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .watch-party-preview {
+    flex: none;
+    padding: 5px 10px;
+    border: 1px solid rgba(255, 255, 255, .18);
+    border-radius: 9px;
+    background: rgba(125, 135, 156, .24);
+    backdrop-filter: blur(7px) saturate(120%);
+    color: white;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .75);
+    font: 500 13px/1.4 system-ui, sans-serif;
+    text-align: right;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    animation: watch-party-preview-life 5s both;
+  }
+  @keyframes watch-party-preview-life {
+    0% { opacity: 0; transform: translateX(8px); animation-timing-function: ease-out; }
+    6%, 91% { opacity: 1; transform: translateX(0); animation-timing-function: ease-in-out; }
+    100% { opacity: 0; transform: translateX(5px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .watch-party-preview { animation: none; }
+  }
   .video-js[data-watch-party-skin] {
     color: ${colors.text};
     background: #000;
@@ -127,8 +165,8 @@ export const playerSkin = `
     min-width: 15px;
     padding: 0 3px;
     border-radius: 99px;
-    background: ${colors.text};
-    color: ${colors.screen};
+    background: ${colors.unread};
+    color: ${colors.text};
     box-shadow: 0 0 0 1px ${colors.panel};
     font: 700 9px/15px system-ui, sans-serif;
     text-align: center;

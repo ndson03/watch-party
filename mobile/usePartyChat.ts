@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 
@@ -17,13 +17,16 @@ export function usePartyChat(inParty: boolean, chatVisible: boolean, nickname: s
   const socket = useRef<Socket | null>(null);
   const visible = useRef(chatVisible);
   const [connected, setConnected] = useState(false);
-  const [chat, setChat] = useState<{ messages: ChatMessage[]; unread: number }>({ messages: [], unread: 0 });
+  const [chat, setChat] = useState<{ messages: ChatMessage[]; unread: number; previews: (ChatMessage & { expiresAt: number })[] }>({ messages: [], unread: 0, previews: [] });
+  const dismissPreview = useCallback((id: string) => {
+    setChat((current) => ({ ...current, previews: current.previews.filter((message) => message.id !== id) }));
+  }, []);
 
   useEffect(() => {
     visible.current = chatVisible;
     function markRead() {
       if (visible.current && AppState.currentState === 'active') {
-        setChat((current) => current.unread ? { ...current, unread: 0 } : current);
+        setChat((current) => current.unread ? { ...current, unread: 0, previews: [] } : current);
       }
     }
     markRead();
@@ -41,11 +44,13 @@ export function usePartyChat(inParty: boolean, chatVisible: boolean, nickname: s
     connection.on('CHAT_MESSAGE', (message: ChatMessage) => {
       if (message.roomId !== roomId) return;
       const receivedUnread = message.senderId !== connection.id && (!visible.current || AppState.currentState !== 'active');
+      const expiresAt = Date.now() + 5000;
       setChat((current) => {
         if (current.messages.some(({ id }) => id === message.id)) return current;
         return {
           messages: [...current.messages.slice(-199), message],
           unread: current.unread + Number(receivedUnread),
+          previews: receivedUnread ? [...current.previews.slice(-2), { ...message, expiresAt }] : current.previews,
         };
       });
     });
@@ -64,5 +69,5 @@ export function usePartyChat(inParty: boolean, chatVisible: boolean, nickname: s
     return true;
   }
 
-  return { ...chat, connected, roomId: serverUrl ? roomId : undefined, send };
+  return { ...chat, connected, roomId: serverUrl ? roomId : undefined, send, dismissPreview };
 }

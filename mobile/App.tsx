@@ -38,8 +38,8 @@ function WatchParty() {
   const expanded = inPlayback && landscape;
   const chatVisible = inPlayback && (!expanded || chatOpen);
   const typingInChat = chatVisible && keyboardVisible;
-  const { messages, unread, connected, roomId, send } = usePartyChat(inPlayback, chatVisible, nickname);
-  const pageScript = playerPageScript(expanded, expanded && chatOpen, unread);
+  const { messages, unread, previews, connected, roomId, send, dismissPreview } = usePartyChat(inPlayback, chatVisible, nickname);
+  const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
 
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
@@ -222,6 +222,7 @@ function WatchParty() {
             renderError={(_domain, code, description) => renderPageError(code, description, () => partyView.current?.reload())}
             onMessage={({ nativeEvent }) => {
               if (!siteUrlPattern.test(nativeEvent.url)) return;
+              if (nativeEvent.data.startsWith('party-preview-ended:')) dismissPreview(nativeEvent.data.slice('party-preview-ended:'.length));
               if (nativeEvent.data === 'party-player-ready') setPlayerReady(true);
               if (nativeEvent.data === 'party-player-missing') setPlayerReady(false);
               if (nativeEvent.data === 'party-toggle-chat' && expanded) setChatOpen((open) => !open);
@@ -263,6 +264,7 @@ function WatchParty() {
               editable={connected}
               maxLength={1000}
               disableFullscreenUI
+              submitBehavior="submit"
               onSubmitEditing={() => { if (send(draft)) setDraft(''); }}
               style={styles.input}
             />
