@@ -9,6 +9,7 @@ import { WebView } from 'react-native-webview';
 import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlPattern } from './playerPage';
 import { colors } from './theme';
 import { usePartyChat } from './usePartyChat';
+import { PartyLobby, PartyProfile, usePartyAccount } from './PartyAccount';
 
 const tabs = ['Profile', 'Browser', 'Party'] as const;
 type Tab = (typeof tabs)[number];
@@ -20,11 +21,11 @@ function WatchParty() {
   const chatList = useRef<ComponentRef<typeof ScrollView>>(null);
   const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
   const tab = tabs.find((name) => name === requestedTab) ?? 'Browser';
-  const [nickname, setNickname] = useState('');
+  const account = usePartyAccount();
+  const [roomId, setRoomId] = useState<string>();
   const [draft, setDraft] = useState('');
   const [chatOpen, setChatOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
-  const [partyUrl, setPartyUrl] = useState<string>();
   const [playerReady, setPlayerReady] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -34,12 +35,19 @@ function WatchParty() {
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
+  const { messages, unread, previews, connected, error: roomError, send, dismissPreview, playback, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
+  const partyUrl = selectedSource && playUrlPattern.test(selectedSource) ? selectedSource : undefined;
   const inPlayback = party && Boolean(partyUrl);
   const expanded = inPlayback && landscape;
   const chatVisible = inPlayback && (!expanded || chatOpen);
   const typingInChat = chatVisible && keyboardVisible;
-  const { messages, unread, previews, connected, roomId, send, dismissPreview } = usePartyChat(inPlayback, chatVisible, nickname);
   const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
+
+  useEffect(() => {
+    if (playerReady && playback) {
+      partyView.current?.injectJavaScript(`window.watchPartyApplyPlayback?.(${JSON.stringify(playback)}); true;`);
+    }
+  }, [playback, playerReady]);
 
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
@@ -137,13 +145,19 @@ function WatchParty() {
 
   function openPlaybackPage(url: string) {
     if (tab !== 'Browser' || !playUrlPattern.test(url)) return;
-    if (url !== partyUrl) {
-      setPlayerReady(false);
-      setLoadingPage(true);
-      setLoadFailed(false);
-      setPartyUrl(url);
-    }
+    if (roomId) selectEpisode(url);
     setTab('Party');
+  }
+
+  function switchRoom(id?: string) {
+    if (id !== roomId) {
+      setPlayerReady(false);
+      setLoadFailed(false);
+      setLoadingPage(false);
+      setDraft('');
+      setRoomId(id);
+    }
+    if (id) setTab('Party');
   }
 
   function renderPageError(code: number, description: string, retry: () => void) {
@@ -162,17 +176,7 @@ function WatchParty() {
     <SafeAreaView style={styles.screen} edges={typingInChat ? ['top', 'left', 'right'] : undefined}>
       <StatusBar style="light" />
       {tab === 'Profile' && (
-        <View style={styles.profile}>
-          <Text style={styles.heading}>Profile</Text>
-          <TextInput
-            accessibilityLabel="Biệt danh"
-            value={nickname}
-            onChangeText={setNickname}
-            placeholder="Biệt danh"
-            placeholderTextColor="#a0a6b7"
-            style={styles.input}
-          />
-        </View>
+        <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={() => switchRoom()} onJoin={switchRoom} />
       )}
 
       <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
@@ -200,7 +204,17 @@ function WatchParty() {
         enabled={chatVisible}
         style={[styles.content, expanded && styles.horizontal, !party && styles.hidden]}
       >
-        <View style={[styles.video, inPlayback && !expanded && { flex: 0, flexShrink: 1, height: width * 9 / 16 }]}>
+        {party && !partyUrl && <PartyLobby
+          token={account.session?.token}
+          roomId={roomId}
+          connected={connected}
+          error={roomError}
+          onJoin={switchRoom}
+          onLeave={() => switchRoom()}
+          onBrowse={() => setTab('Browser')}
+          onProfile={() => setTab('Profile')}
+        />}
+        {partyUrl && <View style={[styles.video, inPlayback && !expanded && { flex: 0, flexShrink: 1, height: width * 9 / 16 }]}>
           {partyUrl && <WebView<unknown>
             ref={partyView}
             source={{ uri: partyUrl }}
@@ -222,6 +236,18 @@ function WatchParty() {
             renderError={(_domain, code, description) => renderPageError(code, description, () => partyView.current?.reload())}
             onMessage={({ nativeEvent }) => {
               if (!siteUrlPattern.test(nativeEvent.url)) return;
+              if (nativeEvent.data.startsWith('party-playback:') && inPlayback) {
+                try {
+                  const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));
+                  if (['PLAY', 'PAUSE', 'SEEK', 'HEARTBEAT'].includes(event?.type) &&
+                    Number.isFinite(event.currentTime) && event.currentTime >= 0 &&
+                    typeof event.isPlaying === 'boolean' && typeof event.episodeUrl === 'string') {
+                    sendPlayback(event);
+                  }
+                } catch (error) {
+                  console.warn('Invalid player event', error);
+                }
+              }
               if (nativeEvent.data.startsWith('party-preview-ended:')) dismissPreview(nativeEvent.data.slice('party-preview-ended:'.length));
               if (nativeEvent.data === 'party-player-ready') setPlayerReady(true);
               if (nativeEvent.data === 'party-player-missing') setPlayerReady(false);
@@ -236,13 +262,13 @@ function WatchParty() {
               {!loadingPage && <Text style={styles.hint}>Dùng nút Quay lại của Android để chọn phim trong Browser.</Text>}
             </View>
           )}
-        </View>
+        </View>}
 
         {chatVisible && (
           <View style={[styles.chat, expanded && { flex: 0, width: Math.max(200, width * 0.3) }, typingInChat && styles.chatTyping]}>
             {!typingInChat && <Text style={styles.heading}>Chat</Text>}
             {!connected && (
-              <Text style={styles.hint}>{roomId ? 'Đang kết nối phòng…' : 'Chưa cấu hình phòng chat.'}</Text>
+              <Text style={styles.hint}>{roomError || 'Đang kết nối phòng…'}</Text>
             )}
             <ScrollView
               ref={chatList}
@@ -305,7 +331,6 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   horizontal: { flexDirection: 'row' },
   video: { flex: 1, backgroundColor: '#000' },
-  profile: { flex: 1, padding: 20 },
   chat: { flex: 1, padding: 14, backgroundColor: colors.panel },
   chatTyping: { minHeight: 60, paddingVertical: 8 },
   heading: { color: colors.text, fontSize: 19, fontWeight: '600', marginBottom: 8 },

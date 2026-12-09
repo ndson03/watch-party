@@ -1,0 +1,19 @@
+export const serverUrl = process.env.EXPO_PUBLIC_PARTY_SERVER_URL?.replace(/\/$/, '');
+
+export type Account = { id: string; username: string; nickname: string };
+export type RoomSummary = { id: string; isOwner: boolean; closed: boolean; createdAt: string };
+export type RoomEvent = { id: string; roomId: string; senderId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; createdAt: string };
+
+export async function partyRequest<T>(path: string, token?: string, body?: object): Promise<T> {
+  if (!serverUrl) throw new Error('Chưa cấu hình địa chỉ server Watch Party.');
+  const response = await fetch(serverUrl + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const result = response.status === 204 ? undefined : await response.json().catch(() => undefined);
+  if (!response.ok || (response.status !== 204 && result === undefined)) {
+    throw new Error(result?.error ?? 'Không kết nối được server Watch Party.');
+  }
+  return result as T;
+}

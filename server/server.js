@@ -1,213 +1,200 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const envPath = path.join(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (match && process.env[match[1]] === undefined) process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+}
+
 const express = require('express');
-const http = require('http');
+const http = require('node:http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-const crypto = require('crypto');
+const crypto = require('node:crypto');
+const { db, initialize, history } = require('./db');
+const { authenticated, findSession, registerAccountRoutes } = require('./accounts');
 
 const app = express();
-app.use(cors());
-
+app.use(cors(), express.json({ limit: '16kb' }));
+registerAccountRoutes(app);
 const server = http.createServer(app);
-const io = new Server(server, {
-  cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
+const io = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 16_384 });
+const liveRooms = new Map();
+const queues = new Map();
+const roomCode = /^[A-F0-9]{12}$/;
+
+function inRoom(id, operation) {
+  const previous = queues.get(id) ?? Promise.resolve();
+  const current = previous.catch(() => {}).then(operation);
+  queues.set(id, current);
+  const cleanup = () => { if (queues.get(id) === current) queues.delete(id); };
+  current.then(cleanup, cleanup);
+  return current;
+}
+
+app.get('/health', (_req, res) => res.json({ ok: true, rooms: liveRooms.size }));
+app.get('/rooms', authenticated(async (_req, res, account) => {
+  const { rows } = await db.query(
+    'SELECT r.id, r.owner_id = $1 AS "isOwner", r.created_at AS "createdAt", COALESCE(r.expires_at <= now(), false) AS closed ' +
+    'FROM room_members m JOIN rooms r ON r.id = m.room_id WHERE m.account_id = $1 ORDER BY m.last_joined_at DESC',
+    [account.id],
+  );
+  res.json(rows);
+}));
+app.post('/rooms', authenticated(async (_req, res, account) => {
+  const id = crypto.randomBytes(6).toString('hex').toUpperCase();
+  await db.query("WITH created AS (INSERT INTO rooms (id,owner_id,expires_at) VALUES ($1,$2,now() + interval '10 minutes') RETURNING id) " +
+    'INSERT INTO room_members (room_id,account_id) SELECT id,$2 FROM created', [id, account.id]);
+  res.status(201).json({ id });
+}));
+app.get('/rooms/:id/history', authenticated(async (req, res, account) => {
+  const { rowCount } = await db.query('SELECT 1 FROM room_members WHERE room_id = $1 AND account_id = $2', [req.params.id, account.id]);
+  if (!rowCount) return res.status(404).json({ error: 'Không tìm thấy lịch sử phòng.' });
+  res.json(await history(req.params.id));
+}));
+
+io.use(async (socket, next) => {
+  try {
+    const account = await findSession(socket.handshake.auth?.token);
+    if (!account) return next(new Error('Vui lòng đăng nhập lại.'));
+    socket.data.account = account;
+    next();
+  } catch (error) {
+    console.error(error.message);
+    next(new Error('Không kết nối được máy chủ.'));
   }
 });
 
-// In-memory room state for lowest latency (< 50ms)
-const rooms = new Map();
-const roomCleanupTimers = new Map();
-const EMPTY_ROOM_TTL_MS = 10 * 60 * 1000; // 10 minutes (safe across episode page reloads)
-
-function getOrCreateRoom(roomId) {
-  if (!rooms.has(roomId)) {
-    rooms.set(roomId, {
-      roomId,
-      leaderId: null,
-      episodeUrl: null,
-      episodeTitle: '',
-      currentTime: 0,
-      isPlaying: false,
-      updatedAt: Date.now(),
-      members: new Map() // socketId -> { socketId, nickname }
-    });
-  }
-  return rooms.get(roomId);
+function snapshot(room, socketId) {
+  return { ...room.playback, roomId: room.id, leaderId: room.leaderId, isLeader: room.leaderId === socketId };
 }
 
-function serializeRoom(room, socketId) {
-  return {
-    roomId: room.roomId,
-    leaderId: room.leaderId,
-    isLeader: room.leaderId === socketId,
-    episodeUrl: room.episodeUrl,
-    episodeTitle: room.episodeTitle,
-    currentTime: room.currentTime,
-    isPlaying: room.isPlaying,
-    updatedAt: room.updatedAt,
-    members: Array.from(room.members.values())
-  };
+async function saveEvent(socket, room, kind, content) {
+  const { account } = socket.data;
+  const result = await db.query(
+    'INSERT INTO room_events (id, room_id, account_id, nickname, kind, content, episode_url, position) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ' +
+    'RETURNING id, room_id AS "roomId", account_id AS "accountId", nickname, kind, content, episode_url AS "episodeUrl", position, created_at AS "createdAt"',
+    [crypto.randomUUID(), room.id, account.id, account.nickname, kind, content, room.playback.episodeUrl ?? null, room.playback.currentTime ?? null],
+  );
+  io.to(room.id).emit('CHAT_MESSAGE', { ...result.rows[0], senderId: socket.id });
 }
 
-function broadcastMembers(room) {
-  io.to(room.roomId).emit('ROOM_MEMBERS', {
-    roomId: room.roomId,
-    members: Array.from(room.members.values())
+function onActiveRoom(socket, event, operation) {
+  socket.on(event, (payload) => {
+    const id = socket.data.roomId;
+    if (!id) return;
+    void inRoom(id, async () => {
+      const room = liveRooms.get(id);
+      if (room?.members.has(socket.id) && socket.connected) await operation(room, payload ?? {});
+    }).catch((error) => console.error(error.message));
   });
 }
 
-app.get('/health', (_req, res) => {
-  res.json({
-    ok: true,
-    rooms: rooms.size,
-    uptime: Math.floor(process.uptime())
-  });
-});
+function formatTime(seconds) {
+  const value = Math.floor(seconds);
+  return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
+}
+
+function validPlayback(payload) {
+  return Number.isFinite(payload.currentTime) && payload.currentTime >= 0 && payload.currentTime <= 86400 &&
+    typeof payload.isPlaying === 'boolean' && typeof payload.episodeUrl === 'string' &&
+    payload.episodeUrl.startsWith('/') && payload.episodeUrl.length < 1500;
+}
+
+async function savePlayback(room, payload) {
+  const playback = { ...room.playback, episodeUrl: payload.episodeUrl, currentTime: payload.currentTime,
+    isPlaying: payload.isPlaying, updatedAt: Date.now() };
+  await db.query('UPDATE rooms SET playback = $2 WHERE id = $1', [room.id, playback]);
+  room.playback = playback;
+}
 
 io.on('connection', (socket) => {
-  console.log(`[connect] ${socket.id}`);
-
-  socket.on('JOIN_ROOM', ({ roomId, nickname } = {}) => {
-    if (!roomId) return;
-
-    const cleanRoomId = String(roomId).trim();
-    const cleanNick = String(nickname || '').trim() || `Guest-${socket.id.slice(0, 4)}`;
-
-    if (roomCleanupTimers.has(cleanRoomId)) {
-      clearTimeout(roomCleanupTimers.get(cleanRoomId));
-      roomCleanupTimers.delete(cleanRoomId);
-    }
-
-    socket.join(cleanRoomId);
-    socket.data = { roomId: cleanRoomId, nickname: cleanNick };
-
-    const room = getOrCreateRoom(cleanRoomId);
-    if (!room.leaderId) {
-      room.leaderId = socket.id;
-    }
-    room.members.set(socket.id, { socketId: socket.id, nickname: cleanNick });
-
-    console.log(`[join] ${socket.id} (${cleanNick}) -> room="${cleanRoomId}" leader=${room.leaderId === socket.id}`);
-
-    socket.emit('ROOM_STATE', serializeRoom(room, socket.id));
-    broadcastMembers(room);
+  socket.on('JOIN_ROOM', (payload) => {
+    const roomId = payload?.roomId;
+    if (typeof roomId !== 'string' || !roomCode.test(roomId) || socket.data.roomId) return;
+    void inRoom(roomId, async () => {
+      if (!socket.connected || socket.data.roomId) return;
+      const { rows } = await db.query(
+        'UPDATE rooms SET expires_at = NULL, last_active_at = now() WHERE id = $1 AND (expires_at IS NULL OR expires_at > now()) RETURNING playback', [roomId]);
+      if (!rows.length) {
+        socket.emit('ROOM_ERROR', 'Phòng không tồn tại hoặc đã đóng.');
+        return;
+      }
+      const room = liveRooms.get(roomId) ?? { id: roomId, playback: rows[0].playback, members: new Set(), leaderId: socket.id };
+      liveRooms.set(roomId, room);
+      socket.data.roomId = roomId;
+      room.members.add(socket.id);
+      const joined = await db.query('INSERT INTO room_members (room_id,account_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
+        [roomId, socket.data.account.id]);
+      if (joined.rowCount) await saveEvent(socket, room, 'activity', 'đã tham gia phòng');
+      else await db.query('UPDATE room_members SET last_joined_at = now() WHERE room_id = $1 AND account_id = $2', [roomId, socket.data.account.id]);
+      if (!socket.connected) return;
+      await socket.join(roomId);
+      socket.emit('ROOM_HISTORY', await history(roomId));
+      socket.emit('ROOM_STATE', snapshot(room, socket.id));
+    }).catch((error) => { console.error(error.message); socket.emit('ROOM_ERROR', 'Không vào được phòng.'); });
   });
 
-  // Any member in the room can send PLAY, PAUSE, SEEK, CHANGE_EPISODE
-  socket.on('PLAYER_EVENT', (payload = {}) => {
-    const { roomId } = socket.data || {};
-    if (!roomId) return;
-
-    const room = getOrCreateRoom(roomId);
+  onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl }) => {
+    if (typeof playUrl !== 'string' || !/^https:\/\/(?:www\.)?phimfoe\.com\/api\/play\/[a-zA-Z0-9_-]+(?:\?[^#]*)?$/.test(playUrl) ||
+      playUrl.length > 1500 || playUrl === room.playback.playUrl) return;
+    const playback = { playUrl, currentTime: 0, isPlaying: false, updatedAt: Date.now() };
+    await db.query('UPDATE rooms SET playback = $2 WHERE id = $1', [room.id, playback]);
+    room.playback = playback;
     room.leaderId = socket.id;
-
-    if (typeof payload.currentTime === 'number') {
-      room.currentTime = payload.currentTime;
-    }
-    if (typeof payload.isPlaying === 'boolean') {
-      room.isPlaying = payload.isPlaying;
-    }
-    if (payload.episodeUrl) {
-      room.episodeUrl = payload.episodeUrl;
-    }
-    if (payload.episodeTitle) {
-      room.episodeTitle = payload.episodeTitle;
-    }
-    room.updatedAt = Date.now();
-
-    console.log(
-      `[event] room="${roomId}" by=${socket.data.nickname} type=${payload.type} time=${room.currentTime.toFixed(1)}s playing=${room.isPlaying} ep="${room.episodeUrl || ''}"`
-    );
-
-    socket.to(roomId).emit('SYNC_COMMAND', {
-      type: payload.type,
-      ...serializeRoom(room, socket.id),
-      isLeader: false
-    });
+    socket.to(room.id).emit('SYNC_COMMAND', snapshot(room, null));
   });
-
-  // Only current leader sends 3s heartbeat so devices don't fight each other
-  socket.on('HEARTBEAT', ({ currentTime, isPlaying, episodeUrl, episodeTitle } = {}) => {
-    const { roomId } = socket.data || {};
-    if (!roomId) return;
-
-    const room = getOrCreateRoom(roomId);
-    if (room.leaderId !== socket.id) return;
-
-    if (typeof currentTime === 'number') {
-      room.currentTime = currentTime;
-    }
-    if (typeof isPlaying === 'boolean') {
-      room.isPlaying = isPlaying;
-    }
-    if (episodeUrl) {
-      room.episodeUrl = episodeUrl;
-    }
-    if (episodeTitle) {
-      room.episodeTitle = episodeTitle;
-    }
-    room.updatedAt = Date.now();
-
-    socket.to(roomId).emit('SYNC_HEARTBEAT', {
-      ...serializeRoom(room, socket.id),
-      isLeader: false
-    });
+  onActiveRoom(socket, 'PLAYER_EVENT', async (room, payload) => {
+    if (!['PLAY', 'PAUSE', 'SEEK'].includes(payload.type) || !validPlayback(payload) ||
+      (room.playback.episodeUrl && room.playback.episodeUrl !== payload.episodeUrl)) return;
+    await savePlayback(room, payload);
+    room.leaderId = socket.id;
+    socket.to(room.id).emit('SYNC_COMMAND', snapshot(room, null));
+    const time = formatTime(payload.currentTime);
+    const content = payload.type === 'SEEK' ? 'đã tua đến ' + time
+      : payload.type === 'PAUSE' ? 'đã tạm dừng ở ' + time : 'đã phát ở ' + time;
+    await saveEvent(socket, room, 'activity', content);
   });
-
-  // Realtime chat message
-  socket.on('CHAT_MESSAGE', ({ content } = {}) => {
-    const { roomId, nickname } = socket.data || {};
-    if (!roomId) return;
-
-    const cleanContent = String(content || '').trim().slice(0, 1000);
-    if (!cleanContent) return;
-
-    const message = {
-      id: crypto.randomUUID(),
-      roomId,
-      senderId: socket.id,
-      nickname: nickname || 'Ẩn danh',
-      content: cleanContent,
-      createdAt: new Date().toISOString()
-    };
-
-    io.to(roomId).emit('CHAT_MESSAGE', message);
+  onActiveRoom(socket, 'HEARTBEAT', async (room, payload) => {
+    if (room.leaderId !== socket.id || !validPlayback(payload) ||
+      (room.playback.episodeUrl && room.playback.episodeUrl !== payload.episodeUrl)) return;
+    room.playback = { ...room.playback, episodeUrl: payload.episodeUrl, currentTime: payload.currentTime,
+      isPlaying: payload.isPlaying, updatedAt: Date.now() };
+    socket.to(room.id).emit('SYNC_HEARTBEAT', snapshot(room, null));
   });
-
-  socket.on('disconnect', (reason) => {
-    const { roomId } = socket.data || {};
-    console.log(`[disconnect] ${socket.id} room="${roomId || '-'}" reason=${reason}`);
-
+  onActiveRoom(socket, 'CHAT_MESSAGE', async (room, { content }) => {
+    if (typeof content === 'string' && content.trim()) await saveEvent(socket, room, 'chat', content.trim().slice(0, 1000));
+  });
+  socket.on('disconnect', () => {
+    const { roomId } = socket.data;
     if (!roomId) return;
-
-    const room = rooms.get(roomId);
-    if (!room) return;
-
-    room.members.delete(socket.id);
-    const remainingIds = Array.from(room.members.keys());
-
-    if (room.leaderId === socket.id) {
-      room.leaderId = remainingIds[0] || null;
-      if (room.leaderId) {
+    void inRoom(roomId, async () => {
+      const room = liveRooms.get(roomId);
+      if (!room) return;
+      room.members.delete(socket.id);
+      if (!room.members.size) {
+        liveRooms.delete(roomId);
+        await db.query("UPDATE rooms SET expires_at = now() + interval '10 minutes', playback = $2 WHERE id = $1",
+          [roomId, { ...room.playback, isPlaying: false }]);
+      } else if (room.leaderId === socket.id) {
+        room.leaderId = room.members.values().next().value;
         io.to(room.leaderId).emit('LEADER_ASSIGNED', { isLeader: true });
       }
-    }
-
-    broadcastMembers(room);
-
-    if (remainingIds.length === 0 && !roomCleanupTimers.has(roomId)) {
-      const timer = setTimeout(() => {
-        rooms.delete(roomId);
-        roomCleanupTimers.delete(roomId);
-        console.log(`[cleanup] deleted empty room="${roomId}"`);
-      }, EMPTY_ROOM_TTL_MS);
-      roomCleanupTimers.set(roomId, timer);
-    }
+    }).catch((error) => console.error(error.message));
   });
 });
 
-const PORT = process.env.PORT || 3001;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`WatchParty Sync Server running on http://0.0.0.0:${PORT}`);
-});
+initialize().then(() => {
+  setInterval(() => {
+    for (const id of liveRooms.keys()) {
+      void inRoom(id, async () => {
+        const room = liveRooms.get(id);
+        if (room) await db.query('UPDATE rooms SET last_active_at = now(), playback = $2 WHERE id = $1', [id, room.playback]);
+      }).catch((error) => console.error(error.message));
+    }
+  }, 30000).unref();
+  const port = process.env.PORT || 3001;
+  server.listen(port, '0.0.0.0', () => console.log('Watch Party listening on port ' + port));
+}).catch((error) => { console.error(error.message); process.exitCode = 1; });

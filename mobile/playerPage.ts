@@ -81,6 +81,66 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         const previewItems = new Map();
         let frame;
         const configuredPlayers = new WeakSet();
+        const trackedVideos = new WeakSet();
+        let remotePlayback;
+        let expectedPaused;
+        let expectedSeek;
+
+        function sendPlayback(video, type) {
+          if (video !== player?.querySelector('video.vjs-tech') || !Number.isFinite(video.currentTime)) return;
+          window.ReactNativeWebView.postMessage('party-playback:' + JSON.stringify({
+            type, currentTime: video.currentTime, isPlaying: !video.paused,
+            episodeUrl: location.pathname + location.search,
+          }));
+        }
+
+        function applyPlayback(video) {
+          if (!video?.readyState || !remotePlayback) return;
+          const state = remotePlayback;
+          remotePlayback = undefined;
+          if (state.episodeUrl !== location.pathname + location.search) return;
+          if (Math.abs(video.currentTime - state.currentTime) > (state.heartbeat ? 1.5 : 0.15)) {
+            expectedSeek = Number.isFinite(video.duration) ? Math.min(state.currentTime, video.duration) : state.currentTime;
+            video.currentTime = expectedSeek;
+          }
+          if (video.paused !== !state.isPlaying) {
+            expectedPaused = !state.isPlaying;
+            if (state.isPlaying) {
+              video.play()?.catch(() => { if (expectedPaused === false) expectedPaused = undefined; });
+            } else {
+              video.pause();
+            }
+          }
+        }
+
+        window.watchPartyApplyPlayback = (state) => {
+          remotePlayback = state;
+          applyPlayback(player?.querySelector('video.vjs-tech'));
+        };
+
+        function trackPlayback(video) {
+          if (trackedVideos.has(video)) return;
+          trackedVideos.add(video);
+          for (const type of ['play', 'pause']) {
+            video.addEventListener(type, () => {
+              if ((type === 'pause') === expectedPaused) {
+                expectedPaused = undefined;
+                return;
+              }
+              if (!video.ended) sendPlayback(video, type.toUpperCase());
+            });
+          }
+          video.addEventListener('seeked', () => {
+            const remoteSeek = expectedSeek !== undefined && Math.abs(video.currentTime - expectedSeek) < 0.5;
+            expectedSeek = undefined;
+            if (!remoteSeek) sendPlayback(video, 'SEEK');
+          });
+          video.addEventListener('loadedmetadata', () => applyPlayback(video));
+        }
+        setInterval(() => {
+          const video = player?.querySelector('video.vjs-tech');
+          if (video?.readyState && !video.seeking) sendPlayback(video, 'HEARTBEAT');
+        }, 3000);
         let lastFullscreenRequest = -Infinity;
 
         function clearPlayer() {
@@ -200,7 +260,8 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         }
 
         function findPlayer() {
-          const target = document.querySelector('.video-js video.vjs-tech')?.closest('.video-js');
+          const video = document.querySelector('.video-js video.vjs-tech');
+          const target = video?.closest('.video-js');
           if (!target) {
             if (player) {
               clearPlayer();
@@ -208,6 +269,7 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
             }
             return;
           }
+          trackPlayback(video);
           if (!target.hasAttribute('data-watch-party-skin')) target.setAttribute('data-watch-party-skin', '');
           connectFullscreen(target);
           updateFullscreenButton(target);
@@ -219,6 +281,7 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
           clearPlayer();
           player = target;
           player.setAttribute(marker, '');
+          applyPlayback(video);
           updateChatButton();
           updatePreviews();
           window.ReactNativeWebView.postMessage('party-player-ready');
