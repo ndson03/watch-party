@@ -38,8 +38,8 @@ function registerAccountRoutes(app) {
     const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
     const password = req.body?.password;
     if (!['register', 'login'].includes(action) || !/^[a-z0-9_.-]{3,32}$/.test(username) ||
-      typeof password !== 'string' || password.length < 8 || password.length > 128) {
-      return res.status(400).json({ error: 'Tên đăng nhập cần 3–32 ký tự hợp lệ, mật khẩu cần 8–128 ký tự.' });
+      typeof password !== 'string' || password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: 'Tên đăng nhập cần 3–32 ký tự hợp lệ, mật khẩu cần 6–128 ký tự.' });
     }
     let account;
     if (action === 'register') {

@@ -61,6 +61,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [nickname, setNickname] = useState('');
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,7 +70,8 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [selected, setSelected] = useState<{ room: RoomSummary; events: RoomEvent[] }>();
   const token = account.session?.token;
-  const submitDisabled = busy || !username.trim() || !password || (registering && !nickname.trim());
+  const passwordTooShort = password.length > 0 && password.length < 6;
+  const submitDisabled = busy || !username.trim() || password.length < 6 || (registering && !nickname.trim());
 
   useEffect(() => {
     if (!token) return;
@@ -237,7 +239,21 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
             <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
           </>}
           <Text style={styles.fieldLabel}>Mật khẩu</Text>
-          <View style={styles.inputWrap}><Feather name="lock" size={16} color={colors.muted} /><TextInput style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry value={password} onChangeText={setPassword} onSubmitEditing={() => void submit()} returnKeyType="go" /></View>
+          <View style={styles.inputWrap}>
+            <Feather name="lock" size={16} color={colors.muted} />
+            <TextInput style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry={!passwordVisible} value={password} onChangeText={setPassword} maxLength={128} onSubmitEditing={() => void submit()} returnKeyType="go" />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              accessibilityState={{ selected: passwordVisible }}
+              hitSlop={8}
+              onPress={() => setPasswordVisible((visible) => !visible)}
+              style={styles.passwordVisibilityButton}
+            >
+              <Feather name={passwordVisible ? 'eye-off' : 'eye'} size={18} color={colors.muted} />
+            </Pressable>
+          </View>
+          {passwordTooShort && <Text style={styles.passwordHint}>Mật khẩu cần ít nhất 6 ký tự.</Text>}
           <Pressable accessibilityRole="button" disabled={submitDisabled} onPress={() => void submit()} style={[styles.submitAction, submitDisabled && styles.submitDisabled]}>
             <Text style={styles.submitText}>{busy ? 'Đang xử lý…' : registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
             {!busy && <Feather name="arrow-right" size={17} color={colors.screen} />}
@@ -459,6 +475,8 @@ const styles = StyleSheet.create({
   fieldLabel: { color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 3 },
   inputWrap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
   authInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 10 },
+  passwordVisibilityButton: { minWidth: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  passwordHint: { color: '#fca5a5', fontSize: 11, marginTop: -4 },
   submitAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 5, borderRadius: 14, backgroundColor: colors.accent },
   submitDisabled: { opacity: 0.48 },
   submitText: { color: colors.screen, fontSize: 14, fontWeight: '700' },
