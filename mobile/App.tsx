@@ -1,4 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
+import { Feather } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation';
 import { Accelerometer } from 'expo-sensors';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -13,6 +15,7 @@ import { PartyLobby, PartyProfile, usePartyAccount } from './PartyAccount';
 
 const tabs = ['Profile', 'Browser', 'Party'] as const;
 type Tab = (typeof tabs)[number];
+const tabIcons: Record<Tab, keyof typeof Feather.glyphMap> = { Profile: 'user', Browser: 'globe', Party: 'users' };
 
 function WatchParty() {
   const browserView = useRef<WebView<unknown>>(null);
@@ -300,6 +303,7 @@ function WatchParty() {
 
       {!expanded && !typingInChat && (
         <View style={styles.tabs}>
+          <BlurView intensity={55} tint="dark" blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />
           {tabs.map((name) => (
             <Pressable
               key={name}
@@ -308,7 +312,8 @@ function WatchParty() {
               style={[styles.tab, name === tab && styles.selected]}
               onPress={() => setTab(name)}
             >
-              <Text style={styles.label}>{name}</Text>
+              <Feather name={tabIcons[name]} size={19} color={name === tab ? colors.accent : colors.muted} />
+              <Text style={[styles.label, name === tab && styles.selectedLabel]}>{name}</Text>
             </Pressable>
           ))}
         </View>
@@ -341,9 +346,14 @@ const styles = StyleSheet.create({
   messages: { flex: 1, marginBottom: 8 },
   message: { color: colors.text, paddingVertical: 3 },
   sender: { color: colors.accent, fontWeight: '600' },
-  tabs: { flexDirection: 'row', borderTopWidth: 1, borderColor: colors.surface, padding: 6 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 8 },
-  selected: { backgroundColor: colors.selected },
-  label: { color: colors.text, fontWeight: '600' },
+  tabs: {
+    flexDirection: 'row', marginHorizontal: 14, marginBottom: 8, padding: 5, gap: 5,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', borderRadius: 20,
+    overflow: 'hidden', backgroundColor: 'rgba(20,24,36,0.5)',
+  },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8, borderRadius: 15 },
+  selected: { backgroundColor: 'rgba(174,186,255,0.16)' },
+  label: { color: colors.muted, fontSize: 11, fontWeight: '600' },
+  selectedLabel: { color: colors.accent },
 });
 
