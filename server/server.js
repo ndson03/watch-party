@@ -34,6 +34,7 @@ function inRoom(id, operation) {
   return current;
 }
 
+app.get('/', (_req, res) => res.json({ name: 'watch-party-api', ok: true, health: '/health' }));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: liveRooms.size }));
 app.get('/rooms', authenticated(async (_req, res, account) => {
   const { rows } = await db.query(
