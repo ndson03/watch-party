@@ -301,7 +301,7 @@ function WatchParty() {
         )}
       </KeyboardAvoidingView>
 
-      {!expanded && !typingInChat && (
+      {!expanded && !keyboardVisible && (
         <View style={styles.tabs}>
           <BlurView intensity={55} tint="dark" blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />
           {tabs.map((name) => (

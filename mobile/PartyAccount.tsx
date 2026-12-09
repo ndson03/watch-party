@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { Feather } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, type Account, type RoomEvent, type RoomSummary } from './partyApi';
@@ -54,17 +55,21 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
   const [nickname, setNickname] = useState('');
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadingRooms, setLoadingRooms] = useState(false);
   const [error, setError] = useState('');
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [selected, setSelected] = useState<{ room: RoomSummary; events: RoomEvent[] }>();
   const token = account.session?.token;
+  const submitDisabled = busy || !username.trim() || !password || (registering && !nickname.trim());
 
   useEffect(() => {
     if (!token) return;
     let current = true;
+    setLoadingRooms(true);
     void partyRequest<RoomSummary[]>('/rooms', token)
       .then((result) => { if (current) setRooms(result); })
-      .catch((failure) => { if (current) setError(failure.message); });
+      .catch((failure) => { if (current) setError(failure.message); })
+      .finally(() => { if (current) setLoadingRooms(false); });
     return () => { current = false; };
   }, [token, roomId]);
 
@@ -92,50 +97,145 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Profile</Text>
-      {account.restoring ? <Text style={styles.text}>Đang kiểm tra phiên đăng nhập…</Text> : account.session ? (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.profileContent} keyboardShouldPersistTaps="handled">
+      {account.restoring ? (
+        <View style={styles.loadingCard}>
+          <Feather name="loader" size={20} color={colors.accent} />
+          <Text style={styles.muted}>Đang khôi phục tài khoản…</Text>
+        </View>
+      ) : account.session ? (
         <>
-          <Text style={styles.text}>{account.session.account.nickname}</Text>
-          {roomId && <Button label="Rời phòng hiện tại" onPress={onLeave} />}
-          <Button label="Đăng xuất" onPress={() => {
-            void account.logout().then(() => { setRooms([]); setSelected(undefined); onLogout(); })
-              .catch((failure) => setError(failure.message));
-          }} />
+          <View style={styles.profileHeader}>
+            <View style={styles.profileAvatar}><Feather name="user" size={25} color={colors.accent} /></View>
+            <View style={styles.profileIdentity}>
+              <Text style={styles.eyebrow}>TÀI KHOẢN WATCH PARTY</Text>
+              <Text style={styles.profileName}>{account.session.account.nickname}</Text>
+              <Text style={styles.handle}>@{account.session.account.username}</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất" onPress={() => {
+              void account.logout().then(() => { setRooms([]); setSelected(undefined); onLogout(); })
+                .catch((failure) => setError(failure.message));
+            }} style={styles.iconButton}>
+              <Feather name="log-out" size={18} color={colors.muted} />
+            </Pressable>
+          </View>
+
+          {roomId && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Rời phòng hiện tại" onPress={onLeave} style={styles.currentRoom}>
+              <View style={styles.currentRoomIcon}><Feather name="radio" size={17} color={colors.accent} /></View>
+              <View style={styles.currentRoomInfo}>
+                <Text style={styles.eyebrow}>ĐANG Ở TRONG PHÒNG</Text>
+                <Text style={styles.currentRoomCode}>{roomId}</Text>
+              </View>
+              <Feather name="log-out" size={17} color={colors.muted} />
+            </Pressable>
+          )}
+
           {selected ? (
-            <>
-              <Button label="Về danh sách phòng" onPress={() => setSelected(undefined)} />
-              <Text style={styles.title}>Lịch sử · {selected.room.id}</Text>
-              {!selected.events.length && <Text style={styles.muted}>Phòng chưa có tin nhắn hoặc hoạt động.</Text>}
-              {selected.events.map((event) => (
-                <Text key={event.id} style={styles.text}>{new Date(event.createdAt).toLocaleTimeString()} · {event.nickname} {event.content}</Text>
-              ))}
-            </>
-          ) : (
-            <>
-              <Text style={styles.title}>Phòng của bạn</Text>
-              {!rooms.length && <Text style={styles.muted}>Bạn chưa tạo hoặc tham gia phòng nào.</Text>}
-              {rooms.map((room) => (
-                <View key={room.id} style={styles.room}>
-                  <Text style={styles.text}>{room.id} · {room.isOwner ? 'Đã tạo' : 'Đã tham gia'} · {room.closed ? 'Đã đóng' : 'Đang mở'}</Text>
-                  <Button label="Xem lịch sử" onPress={() => void showHistory(room)} />
-                  {!room.closed && <Button label="Vào phòng" onPress={() => onJoin(room.id)} />}
+            <View style={styles.section}>
+              <Pressable accessibilityRole="button" onPress={() => setSelected(undefined)} style={styles.backAction}>
+                <Feather name="arrow-left" size={17} color={colors.accent} />
+                <Text style={styles.backText}>Tất cả phòng</Text>
+              </Pressable>
+              <View style={styles.sectionHeading}>
+                <View>
+                  <Text style={styles.sectionTitle}>Lịch sử phòng</Text>
+                  <Text style={styles.sectionSubtitle}>Mã phòng · {selected.room.id}</Text>
+                </View>
+                <View style={styles.countBadge}><Text style={styles.countText}>{selected.events.length}</Text></View>
+              </View>
+              {!selected.events.length ? (
+                <View style={styles.emptyCard}>
+                  <Feather name="message-circle" size={22} color={colors.muted} />
+                  <Text style={styles.muted}>Phòng chưa có tin nhắn hoặc hoạt động.</Text>
+                </View>
+              ) : selected.events.map((event) => (
+                <View key={event.id} style={styles.eventRow}>
+                  <View style={[styles.eventIcon, event.kind === 'activity' && styles.activityIcon]}>
+                    <Feather name={event.kind === 'activity' ? 'activity' : 'message-circle'} size={15} color={event.kind === 'activity' ? colors.accent : colors.muted} />
+                  </View>
+                  <View style={styles.eventBody}>
+                    <Text style={styles.eventContent}><Text style={styles.eventSender}>{event.nickname} </Text>{event.content}</Text>
+                    <Text style={styles.eventTime}>{new Date(event.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</Text>
+                  </View>
                 </View>
               ))}
-            </>
+            </View>
+          ) : (
+            <View style={styles.section}>
+              <View style={styles.sectionHeading}>
+                <View>
+                  <Text style={styles.sectionTitle}>Phòng của bạn</Text>
+                  <Text style={styles.sectionSubtitle}>Các phòng đã tạo hoặc từng tham gia</Text>
+                </View>
+                <View style={styles.countBadge}><Text style={styles.countText}>{rooms.length}</Text></View>
+              </View>
+              {loadingRooms ? (
+                <View style={styles.emptyCard}><Feather name="loader" size={18} color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
+              ) : !rooms.length ? (
+                <View style={styles.emptyCard}>
+                  <View style={styles.emptyIcon}><Feather name="users" size={22} color={colors.accent} /></View>
+                  <Text style={styles.emptyTitle}>Chưa có phòng nào</Text>
+                  <Text style={styles.muted}>Tạo phòng hoặc tham gia cùng bạn bè. Phòng của bạn sẽ xuất hiện ở đây.</Text>
+                </View>
+              ) : rooms.map((room) => (
+                <View key={room.id} style={styles.roomCard}>
+                  <View style={styles.roomTop}>
+                    <View style={styles.roomAvatar}><Feather name="users" size={17} color={colors.accent} /></View>
+                    <View style={styles.roomIdentity}>
+                      <Text style={styles.roomCode}>{room.id}</Text>
+                      <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
+                    </View>
+                    <View style={[styles.statusPill, room.closed ? styles.closedPill : styles.openPill]}>
+                      <View style={[styles.statusDot, room.closed ? styles.closedDot : styles.openDot]} />
+                      <Text style={[styles.statusText, room.closed ? styles.closedText : styles.openText]}>{room.closed ? 'Đã đóng' : 'Đang mở'}</Text>
+                    </View>
+                  </View>
+                  <View style={styles.roomActions}>
+                    <Pressable accessibilityRole="button" onPress={() => void showHistory(room)} style={styles.secondaryAction}>
+                      <Feather name="clock" size={15} color={colors.accent} />
+                      <Text style={styles.secondaryActionText}>Lịch sử</Text>
+                    </Pressable>
+                    {!room.closed && (
+                      <Pressable accessibilityRole="button" onPress={() => onJoin(room.id)} style={styles.primaryAction}>
+                        <Text style={styles.primaryActionText}>Vào phòng</Text>
+                        <Feather name="arrow-up-right" size={15} color={colors.screen} />
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              ))}
+            </View>
           )}
         </>
       ) : (
-        <>
-          <Text style={styles.muted}>Tài khoản Watch Party</Text>
-          <TextInput style={styles.input} placeholder="Tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" value={username} onChangeText={setUsername} />
-          {registering && <TextInput style={styles.input} placeholder="Tên hiển thị" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} />}
-          <TextInput style={styles.input} placeholder="Mật khẩu" placeholderTextColor={colors.muted} secureTextEntry value={password} onChangeText={setPassword} />
-          <Button label={registering ? 'Tạo tài khoản' : 'Đăng nhập'} onPress={() => void submit()} disabled={busy} />
-          <Button label={registering ? 'Đã có tài khoản' : 'Đăng ký'} onPress={() => { setRegistering(!registering); setError(''); }} disabled={busy} />
-        </>
+        <View style={styles.authCard}>
+          <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
+          <Text style={styles.authTitle}>{registering ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</Text>
+          <Text style={styles.authSubtitle}>Đăng nhập để lưu phòng và lịch sử xem trên tài khoản của bạn.</Text>
+          <View style={styles.authSwitch}>
+            <Pressable accessibilityRole="tab" accessibilityState={{ selected: !registering }} onPress={() => { setRegistering(false); setError(''); }} style={[styles.authSwitchItem, !registering && styles.authSwitchSelected]}>
+              <Text style={[styles.authSwitchText, !registering && styles.authSwitchTextSelected]}>Đăng nhập</Text>
+            </Pressable>
+            <Pressable accessibilityRole="tab" accessibilityState={{ selected: registering }} onPress={() => { setRegistering(true); setError(''); }} style={[styles.authSwitchItem, registering && styles.authSwitchSelected]}>
+              <Text style={[styles.authSwitchText, registering && styles.authSwitchTextSelected]}>Đăng ký</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.fieldLabel}>Tên đăng nhập</Text>
+          <View style={styles.inputWrap}><Feather name="user" size={16} color={colors.muted} /><TextInput style={styles.authInput} placeholder="Nhập tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} returnKeyType="next" /></View>
+          {registering && <>
+            <Text style={styles.fieldLabel}>Tên hiển thị</Text>
+            <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
+          </>}
+          <Text style={styles.fieldLabel}>Mật khẩu</Text>
+          <View style={styles.inputWrap}><Feather name="lock" size={16} color={colors.muted} /><TextInput style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry value={password} onChangeText={setPassword} onSubmitEditing={() => void submit()} returnKeyType="go" /></View>
+          <Pressable accessibilityRole="button" disabled={submitDisabled} onPress={() => void submit()} style={[styles.submitAction, submitDisabled && styles.submitDisabled]}>
+            <Text style={styles.submitText}>{busy ? 'Đang xử lý…' : registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
+            {!busy && <Feather name="arrow-right" size={17} color={colors.screen} />}
+          </Pressable>
+        </View>
       )}
-      {(error || account.error) && <Text style={styles.muted}>{error || account.error}</Text>}
+      {(error || account.error) && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color="#ff9c9c" /><Text style={styles.errorText}>{error || account.error}</Text></View>}
     </ScrollView>
   );
 }
@@ -180,6 +280,7 @@ export function PartyLobby({ token, roomId, connected, error, onJoin, onLeave, o
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 20, gap: 10 },
+  profileContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 18 },
   title: { color: colors.text, fontSize: 20, fontWeight: '600' },
   text: { color: colors.text },
   muted: { color: colors.muted },
@@ -187,4 +288,80 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   input: { color: colors.text, backgroundColor: colors.surface, padding: 12, borderRadius: 8 },
   room: { backgroundColor: colors.panel, borderRadius: 8, padding: 10, gap: 8 },
+  loadingCard: { minHeight: 120, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  profileHeader: {
+    flexDirection: 'row', alignItems: 'center', gap: 13, padding: 18, borderRadius: 20,
+    backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.18)',
+  },
+  profileAvatar: {
+    width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 18,
+    backgroundColor: 'rgba(174,186,255,0.13)', borderWidth: 1, borderColor: 'rgba(174,186,255,0.22)',
+  },
+  profileIdentity: { flex: 1, gap: 3 },
+  eyebrow: { color: colors.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
+  profileName: { color: colors.text, fontSize: 19, fontWeight: '700' },
+  handle: { color: colors.muted, fontSize: 13 },
+  iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.05)' },
+  currentRoom: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16,
+    backgroundColor: 'rgba(174,186,255,0.08)', borderWidth: 1, borderColor: 'rgba(174,186,255,0.18)',
+  },
+  currentRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.12)' },
+  currentRoomInfo: { flex: 1, gap: 3 },
+  currentRoomCode: { color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1 },
+  section: { gap: 12 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
+  sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  sectionSubtitle: { color: colors.muted, fontSize: 12, marginTop: 3 },
+  countBadge: { minWidth: 30, height: 28, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
+  countText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  emptyCard: { alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 26, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  emptyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: 'rgba(174,186,255,0.12)' },
+  emptyTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  roomCard: { padding: 14, gap: 14, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  roomTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  roomAvatar: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: 'rgba(174,186,255,0.12)' },
+  roomIdentity: { flex: 1, gap: 3 },
+  roomCode: { color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1 },
+  roomRole: { color: colors.muted, fontSize: 12 },
+  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20 },
+  openPill: { backgroundColor: 'rgba(74,222,128,0.1)' },
+  closedPill: { backgroundColor: 'rgba(176,182,199,0.1)' },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  openDot: { backgroundColor: '#4ade80' },
+  closedDot: { backgroundColor: colors.muted },
+  statusText: { fontSize: 10, fontWeight: '700' },
+  openText: { color: '#86efac' },
+  closedText: { color: colors.muted },
+  roomActions: { flexDirection: 'row', gap: 9 },
+  secondaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.surface },
+  secondaryActionText: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  primaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.accent },
+  primaryActionText: { color: colors.screen, fontSize: 12, fontWeight: '700' },
+  backAction: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, paddingVertical: 3 },
+  backText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  eventRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 14, backgroundColor: colors.panel },
+  eventIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
+  activityIcon: { backgroundColor: 'rgba(174,186,255,0.12)' },
+  eventBody: { flex: 1, gap: 5 },
+  eventContent: { color: colors.text, fontSize: 13, lineHeight: 19 },
+  eventSender: { color: colors.accent, fontWeight: '700' },
+  eventTime: { color: colors.muted, fontSize: 10 },
+  authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.16)' },
+  authIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: 'rgba(174,186,255,0.13)' },
+  authTitle: { color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 3 },
+  authSubtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginBottom: 2 },
+  authSwitch: { flexDirection: 'row', padding: 4, borderRadius: 13, backgroundColor: colors.screen, marginTop: 4 },
+  authSwitchItem: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10 },
+  authSwitchSelected: { backgroundColor: colors.surface },
+  authSwitchText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
+  authSwitchTextSelected: { color: colors.text },
+  fieldLabel: { color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 3 },
+  inputWrap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  authInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 10 },
+  submitAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 5, borderRadius: 14, backgroundColor: colors.accent },
+  submitDisabled: { opacity: 0.48 },
+  submitText: { color: colors.screen, fontSize: 14, fontWeight: '700' },
+  errorNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, backgroundColor: 'rgba(185,28,44,0.16)', borderWidth: 1, borderColor: 'rgba(255,100,100,0.18)' },
+  errorText: { flex: 1, color: '#ffb3b3', fontSize: 12, lineHeight: 17 },
 });
