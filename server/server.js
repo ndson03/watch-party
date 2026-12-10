@@ -68,6 +68,25 @@ app.get('/rooms/:id/history', authenticated(async (req, res, account) => {
   res.json(await history(req.params.id));
 }));
 
+app.get('/gifs/search', authenticated(async (req, res) => {
+  const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+  const platform = req.query.platform === 'ios' ? 'IOS' : 'ANDROID';
+  const apiKey = process.env[`GIPHY_API_KEY_${platform}`] || process.env.GIPHY_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'Chưa cấu hình GIPHY API key trên server.' });
+  if (!query) return res.status(400).json({ error: 'Nhập từ khóa để tìm GIF.' });
+  const params = new URLSearchParams({ api_key: apiKey, q: query, limit: '24', offset: '0', rating: 'g', lang: 'vi' });
+  const response = await fetch(`https://api.giphy.com/v1/gifs/search?${params}`);
+  if (!response.ok) return res.status(response.status === 429 ? 429 : 502).json({ error: 'GIPHY chưa trả được kết quả. Thử lại sau.' });
+  const result = await response.json();
+  const gifs = (Array.isArray(result.data) ? result.data : []).flatMap((item) => {
+    const original = item.images?.original;
+    const preview = item.images?.fixed_width ?? item.images?.downsized;
+    if (typeof item.id !== 'string' || !original?.url || !preview?.url) return [];
+    return [{ id: item.id, title: String(item.title ?? '').slice(0, 120), url: original.url, previewUrl: preview.url, giphyUrl: item.url }];
+  });
+  res.json({ gifs });
+}));
+
 io.use(async (socket, next) => {
   try {
     const account = await findSession(socket.handshake.auth?.token);
@@ -91,11 +110,12 @@ function snapshot(room, socketId) {
 async function saveEvent(socket, room, kind, content, metadata = {}) {
   const { account } = socket.data;
   const result = await db.query(
-    'INSERT INTO room_events (id, room_id, account_id, nickname, kind, content, episode_url, position) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ' +
-    'RETURNING id, room_id AS "roomId", account_id AS "accountId", nickname, kind, content, episode_url AS "episodeUrl", position, created_at AS "createdAt"',
+    'INSERT INTO room_events (id, room_id, account_id, nickname, kind, content, episode_url, position, attachment) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ' +
+    'RETURNING id, room_id AS "roomId", account_id AS "accountId", nickname, kind, content, episode_url AS "episodeUrl", position, attachment, created_at AS "createdAt"',
     [crypto.randomUUID(), room.id, account.id, account.nickname, kind, content,
       metadata.episodeUrl ?? room.playback.episodeUrl ?? null,
-      metadata.position ?? room.playback.currentTime ?? null],
+      metadata.position ?? room.playback.currentTime ?? null,
+      metadata.attachment ?? null],
   );
   io.to(room.id).emit('CHAT_MESSAGE', { ...result.rows[0], senderId: socket.id });
 }
@@ -120,6 +140,16 @@ function validPlayback(payload) {
   return Number.isFinite(payload.currentTime) && payload.currentTime >= 0 && payload.currentTime <= 86400 &&
     typeof payload.isPlaying === 'boolean' && typeof payload.episodeUrl === 'string' &&
     payload.episodeUrl.startsWith('/') && payload.episodeUrl.length < 1500;
+}
+
+function validGiphyUrl(value) {
+  if (typeof value !== 'string' || value.length > 1500) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && (url.hostname === 'giphy.com' || url.hostname.endsWith('.giphy.com'));
+  } catch {
+    return false;
+  }
 }
 
 async function savePlayback(room, payload) {
@@ -194,6 +224,12 @@ io.on('connection', (socket) => {
   });
   onActiveRoom(socket, 'CHAT_MESSAGE', async (room, { content }) => {
     if (typeof content === 'string' && content.trim()) await saveEvent(socket, room, 'chat', content.trim().slice(0, 1000));
+  });
+  onActiveRoom(socket, 'CHAT_GIF', async (room, { id, title, url, previewUrl }) => {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
+      !validGiphyUrl(url) || !validGiphyUrl(previewUrl)) return;
+    const attachment = { type: 'gif', id, title: typeof title === 'string' ? title.slice(0, 120) : '', url, previewUrl };
+    await saveEvent(socket, room, 'chat', attachment.title || 'GIF', { attachment });
   });
   socket.on('disconnect', () => {
     const { roomId } = socket.data;

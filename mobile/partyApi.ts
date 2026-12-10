@@ -4,7 +4,8 @@ export type Account = { id: string; username: string; nickname: string };
 export type RoomSummary = { id: string; name?: string | null; isOwner: boolean; closed: boolean; createdAt: string };
 export type RoomPresence = { name: string | null; memberCount: number };
 export const roomCodePattern = /^(?:[A-Z]{6}|[A-F0-9]{12})$/;
-export type RoomEvent = { id: string; roomId: string; senderId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; episodeUrl?: string | null; position?: number | null; createdAt: string };
+export type GifAttachment = { type: 'gif'; id: string; title: string; url: string; previewUrl: string };
+export type RoomEvent = { id: string; roomId: string; senderId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; attachment?: GifAttachment | null; episodeUrl?: string | null; position?: number | null; createdAt: string };
 
 export async function partyRequest<T>(path: string, token?: string, body?: object): Promise<T> {
   if (!serverUrl) throw new Error('Chưa cấu hình địa chỉ server Watch Party.');

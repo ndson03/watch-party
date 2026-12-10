@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
-import { serverUrl, type RoomEvent, type RoomPresence } from './partyApi';
+import { serverUrl, type GifAttachment, type RoomEvent, type RoomPresence } from './partyApi';
 
 type ChatMessage = RoomEvent;
 
@@ -124,6 +124,12 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     return true;
   }
 
+  function sendGif(gif: GifAttachment) {
+    if (!connected || !socket.current?.connected) return false;
+    socket.current.emit('CHAT_GIF', gif);
+    return true;
+  }
+
   function sendPlayback(event: PlaybackEvent) {
     if (!connected || !socket.current?.connected) return;
     if (event.type === 'HEARTBEAT') {
@@ -148,6 +154,6 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   }
 
   const activeRoom = Boolean(roomId && socketRoomId === roomId);
-  return { ...chat, presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, dismissPreview,
+  return { ...chat, presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, sendGif, dismissPreview,
     playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode };
 }

@@ -26,8 +26,10 @@ async function initialize() {
       id uuid PRIMARY KEY, room_id text NOT NULL REFERENCES rooms(id),
       account_id uuid NOT NULL REFERENCES accounts(id), nickname text NOT NULL,
       kind text NOT NULL, content text NOT NULL, episode_url text, position double precision,
+      attachment jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE room_events ADD COLUMN IF NOT EXISTS attachment jsonb;
     CREATE INDEX IF NOT EXISTS room_events_history ON room_events(room_id, created_at, id);
     ALTER TABLE rooms ADD COLUMN IF NOT EXISTS last_active_at timestamptz;
     ALTER TABLE rooms ADD COLUMN IF NOT EXISTS name text;
@@ -38,7 +40,7 @@ async function initialize() {
 
 async function history(roomId) {
   const { rows } = await db.query(`SELECT id, room_id AS "roomId", account_id AS "accountId",
-    nickname, kind, content, episode_url AS "episodeUrl", position, created_at AS "createdAt"
+    nickname, kind, content, episode_url AS "episodeUrl", position, attachment, created_at AS "createdAt"
     FROM room_events WHERE room_id = $1 ORDER BY created_at, id`, [roomId]);
   return rows;
 }
