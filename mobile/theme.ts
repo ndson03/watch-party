@@ -9,6 +9,7 @@ export const palettes = {
     text: '#101010', muted: '#454545', border: '#bcbcbc',
     success: '#146c43', successSurface: '#e2f6eb', warning: '#865300', warningSurface: '#fff1ce',
     danger: '#a51f32', dangerSurface: '#ffeaed', unread: '#b91c2c',
+    info: '#1755a6', infoSurface: '#e7f1ff',
     tabSurface: 'rgba(255,255,255,0.8)',
   },
   dark: {
@@ -17,6 +18,7 @@ export const palettes = {
     text: '#ffffff', muted: '#cccccc', border: '#444444',
     success: '#86efac', successSurface: '#183225', warning: '#fbbf24', warningSurface: '#382c12',
     danger: '#fca5a5', dangerSurface: '#401f26', unread: '#b91c2c',
+    info: '#93c5fd', infoSurface: '#162c49',
     tabSurface: 'rgba(9,9,9,0.84)',
   },
 };

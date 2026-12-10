@@ -282,7 +282,7 @@ function WatchParty() {
           style={[styles.content, !chatVisible && keyboardVisible && keyboardOverlap > 0 && { paddingBottom: keyboardOverlap }]}>
           <BlurTargetView ref={setDockBackdrop} style={styles.content}>
             {tab === 'Profile' && (
-              <PartyProfile account={account} roomId={roomId} bottomInset={dockInset} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
+              <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
             )}
 
             <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>

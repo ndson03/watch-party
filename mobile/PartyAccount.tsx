@@ -141,9 +141,10 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   );
 }
 
-export function PartyProfile({ account, roomId, bottomInset, onLogout, onLeave, onJoin, onBack }: {
+export function PartyProfile({ account, roomId, connected, bottomInset, onLogout, onLeave, onJoin, onBack }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id: string) => void;
   bottomInset: number;
+  connected: boolean;
   onBack: () => void;
 }) {
   const { colors, mode } = useTheme();
@@ -242,17 +243,6 @@ export function PartyProfile({ account, roomId, bottomInset, onLogout, onLeave, 
             </Pressable>
           </View>
 
-          {roomId && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Rời phòng hiện tại" onPress={onLeave} style={styles.currentRoom}>
-              <View style={styles.currentRoomIcon}><Feather name="radio" size={17} color={colors.accent} /></View>
-              <View style={styles.currentRoomInfo}>
-                <Text style={styles.eyebrow}>ĐANG Ở TRONG PHÒNG</Text>
-                <Text style={styles.currentRoomCode}>{roomId}</Text>
-              </View>
-              <Feather name="log-out" size={17} color={colors.muted} />
-            </Pressable>
-          )}
-
           {selected ? (
             <View key={selected.room.id} style={styles.section}>
               <Pressable accessibilityRole="button" onPress={() => setSelected(undefined)} style={styles.backAction}>
@@ -304,35 +294,44 @@ export function PartyProfile({ account, roomId, bottomInset, onLogout, onLeave, 
                     <Text style={styles.emptyTitle}>Chưa có phòng nào</Text>
                     <Text style={styles.muted}>Tạo phòng hoặc tham gia cùng bạn bè. Phòng của bạn sẽ xuất hiện ở đây.</Text>
                   </View>
-                ) : rooms.map((room) => (
-                  <View key={room.id} style={styles.roomCard}>
-                    <View style={styles.roomTop}>
-                      <View style={styles.roomAvatar}><Feather name="users" size={17} color={colors.accent} /></View>
-                      <View style={styles.roomIdentity}>
-                        <Text style={styles.roomCode}>{room.name || room.id}</Text>
-                        {!!room.name && <Text style={styles.roomRole}>{room.id}</Text>}
-                        <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
-                        <Text style={styles.roomRole}>Ngày tạo · {new Date(room.createdAt).toLocaleDateString('vi-VN')}</Text>
+                ) : rooms.map((room) => {
+                  const active = connected && room.id === roomId;
+                  const closed = room.closed && !active;
+                  return (
+                    <View key={room.id} style={styles.roomCard}>
+                      <View style={styles.roomTop}>
+                        <View style={styles.roomAvatar}><Feather name="users" size={17} color={colors.accent} /></View>
+                        <View style={styles.roomIdentity}>
+                          <Text style={styles.roomCode}>{room.name || room.id}</Text>
+                          {!!room.name && <Text style={styles.roomRole}>{room.id}</Text>}
+                          <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
+                          <Text style={styles.roomRole}>Ngày tạo · {new Date(room.createdAt).toLocaleDateString('vi-VN')}</Text>
+                        </View>
+                        <View style={[styles.statusPill, active ? styles.joinedPill : closed ? styles.closedPill : styles.openPill]}>
+                          <View style={[styles.statusDot, active ? styles.joinedDot : closed ? styles.closedDot : styles.openDot]} />
+                          <Text style={[styles.statusText, active ? styles.joinedText : closed ? styles.closedText : styles.openText]}>{active ? 'Đang tham gia' : closed ? 'Đã đóng' : 'Đang mở'}</Text>
+                        </View>
                       </View>
-                      <View style={[styles.statusPill, room.closed ? styles.closedPill : styles.openPill]}>
-                        <View style={[styles.statusDot, room.closed ? styles.closedDot : styles.openDot]} />
-                        <Text style={[styles.statusText, room.closed ? styles.closedText : styles.openText]}>{room.closed ? 'Đã đóng' : 'Đang mở'}</Text>
-                      </View>
-                    </View>
-                    <View style={styles.roomActions}>
-                      <Pressable accessibilityRole="button" onPress={() => void showHistory(room)} style={styles.secondaryAction}>
-                        <Feather name="clock" size={15} color={colors.accent} />
-                        <Text style={styles.secondaryActionText}>Lịch sử</Text>
-                      </Pressable>
-                      {!room.closed && (
-                        <Pressable accessibilityRole="button" onPress={() => onJoin(room.id)} style={styles.primaryAction}>
-                          <Text style={styles.primaryActionText}>Vào phòng</Text>
-                          <Feather name="arrow-up-right" size={15} color={colors.onAccent} />
+                      <View style={styles.roomActions}>
+                        <Pressable accessibilityRole="button" onPress={() => void showHistory(room)} style={styles.secondaryAction}>
+                          <Feather name="clock" size={15} color={colors.accent} />
+                          <Text style={styles.secondaryActionText}>Lịch sử</Text>
                         </Pressable>
-                      )}
+                        {active ? (
+                          <Pressable accessibilityRole="button" onPress={onLeave} style={styles.secondaryAction}>
+                            <Feather name="log-out" size={15} color={colors.danger} />
+                            <Text style={styles.secondaryActionText}>Rời phòng</Text>
+                          </Pressable>
+                        ) : !closed && (
+                          <Pressable accessibilityRole="button" onPress={() => onJoin(room.id)} style={styles.primaryAction}>
+                            <Text style={styles.primaryActionText}>Vào phòng</Text>
+                            <Feather name="arrow-up-right" size={15} color={colors.onAccent} />
+                          </Pressable>
+                        )}
+                      </View>
                     </View>
-                  </View>
-                ))}
+                  );
+                })}
               </ScrollView>
             </View>
           )}
@@ -568,13 +567,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   profileName: { color: colors.text, fontSize: 19, fontWeight: '700' },
   handle: { color: colors.muted, fontSize: 13 },
   iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.surface },
-  currentRoom: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16,
-    backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border,
-  },
-  currentRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
-  currentRoomInfo: { flex: 1, gap: 3 },
-  currentRoomCode: { color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1 },
   section: { flex: 1, minHeight: 0, gap: 12 },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
   sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
@@ -592,13 +584,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   roomRole: { color: colors.muted, fontSize: 12 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20 },
   openPill: { backgroundColor: colors.successSurface },
+  joinedPill: { backgroundColor: colors.infoSurface },
   closedPill: { backgroundColor: colors.dangerSurface },
   connectingPill: { backgroundColor: colors.warningSurface },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   openDot: { backgroundColor: colors.success },
+  joinedDot: { backgroundColor: colors.info },
   closedDot: { backgroundColor: colors.danger },
   statusText: { fontSize: 10, fontWeight: '700' },
   openText: { color: colors.success },
+  joinedText: { color: colors.info },
   closedText: { color: colors.danger },
   connectingText: { color: colors.warning },
   roomActions: { flexDirection: 'row', gap: 9 },
