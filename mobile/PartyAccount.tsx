@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, BackHandler, Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
@@ -272,17 +273,25 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                     <Feather name="message-circle" size={22} color={colors.muted} />
                     <Text style={styles.muted}>Phòng chưa có tin nhắn.</Text>
                   </View>
-                ) : selected.events.map((event) => (
-                  <View key={event.id} style={styles.eventRow}>
-                    <View style={styles.eventIcon}>
-                      <Feather name="message-circle" size={15} color={colors.muted} />
+                ) : selected.events.map((event) => {
+                  const gif = event.attachment?.type === 'gif' ? event.attachment : undefined;
+                  const aspect = gif && gif.width > 0 && gif.height > 0 ? Math.max(0.5, Math.min(2.5, gif.width / gif.height)) : 1.5;
+                  const gifWidth = Math.min(240, 200 * aspect);
+                  return (
+                    <View key={event.id} style={styles.eventRow}>
+                      <View style={styles.eventIcon}>
+                        <Feather name={gif ? 'image' : 'message-circle'} size={15} color={colors.muted} />
+                      </View>
+                      <View style={styles.eventBody}>
+                        <Text style={styles.eventContent}><Text style={styles.eventSender}>{event.nickname} </Text>{gif ? '' : event.content}</Text>
+                        {gif && <Image source={{ uri: gif.url }} contentFit="contain" autoplay
+                          style={[styles.eventGif, { width: gifWidth, height: gifWidth / aspect }]}
+                          accessibilityLabel={gif.title || 'GIF'} />}
+                        <Text style={styles.eventTime}>{new Date(event.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</Text>
+                      </View>
                     </View>
-                    <View style={styles.eventBody}>
-                      <Text style={styles.eventContent}><Text style={styles.eventSender}>{event.nickname} </Text>{event.content}</Text>
-                      <Text style={styles.eventTime}>{new Date(event.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</Text>
-                    </View>
-                  </View>
-                ))}
+                  );
+                })}
               </ScrollView>
             </View>
           ) : (
@@ -655,6 +664,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   eventIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
   eventBody: { flex: 1, gap: 5 },
   eventContent: { color: colors.text, fontSize: 13, lineHeight: 19 },
+  eventGif: { maxWidth: '100%', borderRadius: 10, backgroundColor: colors.surface },
   eventSender: { color: colors.accent, fontWeight: '700' },
   eventTime: { color: colors.muted, fontSize: 10 },
   authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.selected },

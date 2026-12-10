@@ -673,7 +673,7 @@ function WatchParty() {
                       const gifAspectRatio = gifMessage && message.attachment!.width > 0 && message.attachment!.height > 0
                         ? Math.max(0.5, Math.min(2.5, message.attachment!.width / message.attachment!.height))
                         : 1.5;
-                      const chatGifWidth = Math.min(210, 180 * gifAspectRatio);
+                      const chatGifWidth = Math.min(160, 140 * gifAspectRatio);
                       return (
                         <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
                           {ownMessage && showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
