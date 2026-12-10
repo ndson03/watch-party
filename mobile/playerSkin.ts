@@ -1,4 +1,6 @@
-import { colors } from './theme';
+import { palettes } from './theme';
+
+const colors = palettes.dark;
 
 export const playerIcons = {
   chat: 'M20 11.5a8 8 0 0 1-8 8H5l1.4-3.1A8 8 0 1 1 20 11.5Z',
@@ -23,7 +25,7 @@ export const playerSkin = `
     padding: 5px 10px;
     border: 1px solid rgba(255, 255, 255, .18);
     border-radius: 9px;
-    background: rgba(125, 135, 156, .24);
+    background: rgba(135, 135, 135, .24);
     backdrop-filter: blur(7px) saturate(120%);
     color: white;
     text-shadow: 0 1px 3px rgba(0, 0, 0, .75);

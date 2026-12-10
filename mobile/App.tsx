@@ -4,12 +4,12 @@ import { BlurView } from 'expo-blur';
 import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation';
 import { Accelerometer } from 'expo-sensors';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlPattern } from './playerPage';
-import { colors } from './theme';
+import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
 import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAccount';
 import { roomCodePattern } from './partyApi';
@@ -19,6 +19,8 @@ type Tab = (typeof tabs)[number];
 const tabIcons: Record<Tab, keyof typeof Feather.glyphMap> = { Profile: 'user', Browser: 'globe', Party: 'users' };
 
 function WatchParty() {
+  const { colors, mode } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const browserView = useRef<WebView<unknown>>(null);
   const partyView = useRef<WebView<unknown>>(null);
   const browserCanGoBack = useRef(false);
@@ -222,7 +224,7 @@ function WatchParty() {
   return (
     <SafeAreaView style={styles.screen} edges={expanded ? [] : typingInChat ? ['top', 'left', 'right'] : undefined}>
       <Stack.Screen options={{ navigationBarHidden: expanded }} />
-      <StatusBar style="light" hidden={expanded} />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} hidden={expanded} />
       {tab === 'Profile' && (
         <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
       )}
@@ -372,8 +374,8 @@ function WatchParty() {
                   <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
                     <View style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
                       {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
-                      <Text style={[styles.chatMessageText, ownMessage && styles.chatMessageTextOwn]}>{message.content}</Text>
-                      <Text style={[styles.chatMessageTime, ownMessage && styles.chatMessageTimeOwn]}>{time}</Text>
+                      <Text style={styles.chatMessageText}>{message.content}</Text>
+                      <Text style={styles.chatMessageTime}>{time}</Text>
                     </View>
                   </View>
                 );
@@ -381,6 +383,7 @@ function WatchParty() {
             </ScrollView>
             <View style={styles.composer}>
               <TextInput
+                keyboardAppearance={mode}
                 accessibilityLabel="Tin nhắn"
                 value={draft}
                 onChangeText={setDraft}
@@ -404,7 +407,7 @@ function WatchParty() {
 
       {!expanded && !keyboardVisible && (
         <View style={styles.tabs}>
-          <BlurView intensity={55} tint="dark" blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />
+          <BlurView intensity={55} tint={mode} blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />
           {tabs.map((name) => (
             <Pressable
               key={name}
@@ -426,12 +429,12 @@ function WatchParty() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <WatchParty />
+      <ThemeProvider><WatchParty /></ThemeProvider>
     </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.screen },
   content: { flex: 1 },
   hidden: { display: 'none' },
@@ -447,9 +450,9 @@ const styles = StyleSheet.create({
   chatTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   chatStatusDot: { width: 6, height: 6, borderRadius: 3 },
-  chatStatusOnline: { backgroundColor: '#4ade80' },
-  chatStatusConnecting: { backgroundColor: '#fbbf24' },
-  chatStatusOffline: { backgroundColor: '#f87171' },
+  chatStatusOnline: { backgroundColor: colors.success },
+  chatStatusConnecting: { backgroundColor: colors.warning },
+  chatStatusOffline: { backgroundColor: colors.danger },
   chatStatusText: { color: colors.muted, fontSize: 10 },
   chatConnectionHint: { color: colors.muted, fontSize: 11, marginBottom: 6 },
   heading: { color: colors.text, fontSize: 19, fontWeight: '600', marginBottom: 8 },
@@ -460,32 +463,30 @@ const styles = StyleSheet.create({
   messagesContent: { gap: 8, paddingVertical: 3 },
   messagesEmptyContent: { flexGrow: 1, justifyContent: 'center' },
   chatEmpty: { alignItems: 'center', gap: 8, paddingHorizontal: 10 },
-  chatEmptyIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: 'rgba(174,186,255,0.12)' },
+  chatEmptyIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: colors.accentSurface },
   chatEmptyTitle: { color: colors.text, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   chatEmptyHint: { color: colors.muted, fontSize: 11, lineHeight: 16, textAlign: 'center' },
   chatMessageRow: { flexDirection: 'row', justifyContent: 'flex-start' },
   chatMessageRowOwn: { justifyContent: 'flex-end' },
   chatBubble: { maxWidth: '88%', paddingHorizontal: 11, paddingTop: 8, paddingBottom: 5, borderRadius: 15, gap: 3 },
   chatBubbleOther: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
-  chatBubbleOwn: { backgroundColor: 'rgba(174,186,255,0.17)', borderBottomRightRadius: 5 },
+  chatBubbleOwn: { backgroundColor: colors.selected, borderBottomRightRadius: 5 },
   chatSender: { color: colors.accent, fontSize: 10, fontWeight: '700' },
   chatMessageText: { color: colors.text, fontSize: 13, lineHeight: 18 },
-  chatMessageTextOwn: { color: '#f2f3ff' },
   chatMessageTime: { alignSelf: 'flex-end', color: colors.muted, fontSize: 9 },
-  chatMessageTimeOwn: { color: 'rgba(232,235,255,0.62)' },
-  activityMessage: { maxWidth: '100%', flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.09)' },
+  activityMessage: { maxWidth: '100%', flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: colors.surface },
   activityMessageText: { flexShrink: 1, color: colors.muted, fontSize: 10, lineHeight: 15 },
   activitySender: { color: colors.accent, fontWeight: '700' },
   activityTime: { color: colors.muted, fontSize: 8 },
-  composer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.screen, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  composer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
   composerInput: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 9 },
   tabs: {
     flexDirection: 'row', marginHorizontal: 14, marginBottom: 8, padding: 5, gap: 5,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', borderRadius: 20,
-    overflow: 'hidden', backgroundColor: 'rgba(20,24,36,0.5)',
+    borderWidth: 1, borderColor: colors.border, borderRadius: 20,
+    overflow: 'hidden', backgroundColor: colors.tabSurface,
   },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8, borderRadius: 15 },
-  selected: { backgroundColor: 'rgba(174,186,255,0.16)' },
+  selected: { backgroundColor: colors.selected },
   label: { color: colors.muted, fontSize: 11, fontWeight: '600' },
   selectedLabel: { color: colors.accent },
 });

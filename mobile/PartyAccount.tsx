@@ -1,13 +1,46 @@
 import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Animated, BackHandler, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
+import { useTheme, type ThemeColors } from './theme';
 
 export function shareRoom(id: string) {
   return Share.share({ message: id });
 }
-import { colors } from './theme';
+
+function ThemeToggle() {
+  const { colors, mode, setMode } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const scale = useRef(new Animated.Value(1)).current;
+  const transition = useRef(new Animated.Value(mode === 'dark' ? 1 : 0)).current;
+  const dark = mode === 'dark';
+
+  useEffect(() => {
+    const animation = Animated.timing(transition, {
+      toValue: dark ? 1 : 0,
+      duration: 180,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [dark, transition]);
+
+  function animatePress(value: number) {
+    Animated.spring(scale, { toValue: value, speed: 28, bounciness: 4, useNativeDriver: true }).start();
+  }
+
+  return (
+    <Pressable accessibilityRole="switch" accessibilityLabel="Giao diện tối" accessibilityState={{ checked: dark }}
+      hitSlop={6} onPressIn={() => animatePress(0.9)} onPressOut={() => animatePress(1)} onPress={() => setMode(dark ? 'light' : 'dark')}>
+      <Animated.View style={[styles.themeToggle, { transform: [{ scale }] }]}>
+        <Animated.View style={[styles.themeThumb, { transform: [{ translateX: transition.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) }] }]}>
+          <Feather name={dark ? 'moon' : 'sun'} size={13} color={colors.onAccent} />
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
 
 const sessionKey = 'watch-party-session';
 type Session = { account: Account; token: string };
@@ -47,6 +80,8 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   label: string; onPress: () => void; disabled?: boolean; icon: keyof typeof Feather.glyphMap;
   variant?: 'primary' | 'secondary' | 'danger';
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[
       styles.partyButton,
@@ -54,7 +89,7 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
       variant === 'danger' && styles.partyButtonDanger,
       disabled && styles.partyButtonDisabled,
     ]}>
-      <Feather name={icon} size={16} color={variant === 'primary' ? colors.screen : variant === 'danger' ? '#ffaaaa' : colors.accent} />
+      <Feather name={icon} size={16} color={variant === 'primary' ? colors.onAccent : variant === 'danger' ? colors.danger : colors.accent} />
       <Text style={[styles.partyButtonText, variant === 'primary' && styles.partyButtonTextPrimary, variant === 'danger' && styles.partyButtonTextDanger]}>{label}</Text>
     </Pressable>
   );
@@ -64,6 +99,8 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id: string) => void;
   onBack: () => void;
 }) {
+  const { colors, mode } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -136,10 +173,10 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
           <View style={styles.profileHeader}>
             <View style={styles.profileAvatar}><Feather name="user" size={25} color={colors.accent} /></View>
             <View style={styles.profileIdentity}>
-              <Text style={styles.eyebrow}>TÀI KHOẢN WATCH PARTY</Text>
-              <Text style={styles.profileName}>{account.session.account.nickname}</Text>
-              <Text style={styles.handle}>@{account.session.account.username}</Text>
+              <Text numberOfLines={1} style={styles.profileName}>{account.session.account.nickname}</Text>
+              <Text numberOfLines={1} style={styles.handle}>@{account.session.account.username}</Text>
             </View>
+            <ThemeToggle />
             <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất" onPress={() => {
               Alert.alert('Đăng xuất?', roomId ? 'Bạn cũng sẽ rời phòng xem chung hiện tại.' : 'Bạn sẽ cần đăng nhập lại để sử dụng Party.', [
                 { text: 'Hủy', style: 'cancel' },
@@ -239,7 +276,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
                     {!room.closed && (
                       <Pressable accessibilityRole="button" onPress={() => onJoin(room.id)} style={styles.primaryAction}>
                         <Text style={styles.primaryActionText}>Vào phòng</Text>
-                        <Feather name="arrow-up-right" size={15} color={colors.screen} />
+                        <Feather name="arrow-up-right" size={15} color={colors.onAccent} />
                       </Pressable>
                     )}
                   </View>
@@ -250,7 +287,10 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
         </>
       ) : (
         <View style={styles.authCard}>
-          <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
+          <View style={styles.authHeader}>
+            <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
+            <ThemeToggle />
+          </View>
           <Text style={styles.authTitle}>{registering ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</Text>
           <Text style={styles.authSubtitle}>Đăng nhập để lưu phòng và lịch sử xem trên tài khoản của bạn.</Text>
           <View style={styles.authSwitch}>
@@ -262,15 +302,15 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
             </Pressable>
           </View>
           <Text style={styles.fieldLabel}>Tên đăng nhập</Text>
-          <View style={styles.inputWrap}><Feather name="user" size={16} color={colors.muted} /><TextInput style={styles.authInput} placeholder="Nhập tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} returnKeyType="next" /></View>
+          <View style={styles.inputWrap}><Feather name="user" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} returnKeyType="next" /></View>
           {registering && <>
             <Text style={styles.fieldLabel}>Tên hiển thị</Text>
-            <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
+            <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
           </>}
           <Text style={styles.fieldLabel}>Mật khẩu</Text>
           <View style={styles.inputWrap}>
             <Feather name="lock" size={16} color={colors.muted} />
-            <TextInput style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry={!passwordVisible} value={password} onChangeText={setPassword} maxLength={128} onSubmitEditing={() => void submit()} returnKeyType="go" />
+            <TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry={!passwordVisible} value={password} onChangeText={setPassword} maxLength={128} onSubmitEditing={() => void submit()} returnKeyType="go" />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
@@ -285,11 +325,11 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
           {passwordTooShort && <Text style={styles.passwordHint}>Mật khẩu cần ít nhất 6 ký tự.</Text>}
           <Pressable accessibilityRole="button" disabled={submitDisabled} onPress={() => void submit()} style={[styles.submitAction, submitDisabled && styles.submitDisabled]}>
             <Text style={styles.submitText}>{busy ? 'Đang xử lý…' : registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
-            {!busy && <Feather name="arrow-right" size={17} color={colors.screen} />}
+            {!busy && <Feather name="arrow-right" size={17} color={colors.onAccent} />}
           </Pressable>
         </View>
       )}
-      {(error || account.error) && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color="#ff9c9c" /><Text style={styles.errorText}>{error || account.error}</Text></View>}
+      {(error || account.error) && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color={colors.danger} /><Text style={styles.errorText}>{error || account.error}</Text></View>}
     </ScrollView>
   );
 }
@@ -299,6 +339,8 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
   token?: string; roomId?: string; connected: boolean; error: string; onJoin: (id: string) => void;
   onLeave: () => void; onBrowse: () => void; onProfile: () => void;
 }) {
+  const { colors, mode } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -342,9 +384,13 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
               {!!presence?.name && <Text style={styles.roomActionTitle}>{presence.name}</Text>}
               {presence && <Text style={styles.sectionSubtitle}>{presence.memberCount} người đang kết nối</Text>}
             </View>
-            <View style={[styles.statusPill, connected ? styles.openPill : styles.closedPill]}>
-              {connected ? <View style={[styles.statusDot, styles.openDot]} /> : <ActivityIndicator size="small" color={colors.muted} />}
-              <Text style={[styles.statusText, connected ? styles.openText : styles.closedText]}>{connected ? 'Đã kết nối' : 'Đang kết nối'}</Text>
+            <View style={[styles.statusPill, connected ? styles.openPill : error ? styles.closedPill : styles.connectingPill]}>
+              {connected || error
+                ? <View style={[styles.statusDot, connected ? styles.openDot : styles.closedDot]} />
+                : <ActivityIndicator size="small" color={colors.warning} />}
+              <Text style={[styles.statusText, connected ? styles.openText : error ? styles.closedText : styles.connectingText]}>
+                {connected ? 'Đã kết nối' : error ? 'Mất kết nối' : 'Đang kết nối'}
+              </Text>
             </View>
           </View>
           <View style={styles.partyDivider} />
@@ -364,11 +410,11 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
             <Text style={styles.roomActionTitle}>Tạo phòng mới</Text>
             <Text style={styles.muted}>Mở một phòng riêng và mời bạn bè tham gia bằng mã phòng.</Text>
             <View style={styles.codeInputWrap}>
-              <TextInput accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
+              <TextInput keyboardAppearance={mode} accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
                 style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
             </View>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void create()} style={[styles.createRoomButton, busy && styles.partyButtonDisabled]}>
-              {busy ? <ActivityIndicator size="small" color={colors.screen} /> : <Feather name="plus" size={17} color={colors.screen} />}
+              {busy ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Feather name="plus" size={17} color={colors.onAccent} />}
               <Text style={styles.createRoomButtonText}>{busy ? 'Đang tạo phòng…' : 'Tạo phòng'}</Text>
             </Pressable>
           </View>
@@ -383,7 +429,7 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
             </View>
             <View style={styles.codeInputWrap}>
               <Feather name="hash" size={17} color={colors.muted} />
-              <TextInput
+              <TextInput keyboardAppearance={mode}
                 accessibilityLabel="Mã phòng"
                 style={styles.codeInput}
                 placeholder="VD: KMFZTP"
@@ -403,66 +449,69 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
           </View>
         </>
       )}
-      {failure && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color="#ff9c9c" /><Text style={styles.errorText}>{failure}</Text></View>}
+      {failure && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color={colors.danger} /><Text style={styles.errorText}>{failure}</Text></View>}
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
+  themeToggle: { width: 52, height: 32, justifyContent: 'center', paddingLeft: 3, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  themeThumb: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
+  authHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   screen: { flex: 1 },
   partyContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 16 },
   profileContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 18 },
   muted: { color: colors.muted },
   partyHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 2, paddingBottom: 2 },
-  partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: 'rgba(174,186,255,0.13)', borderWidth: 1, borderColor: 'rgba(174,186,255,0.2)' },
+  partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border },
   partyHeaderCopy: { flex: 1, gap: 3 },
   partyTitle: { color: colors.text, fontSize: 21, fontWeight: '700' },
-  loginGate: { alignItems: 'center', gap: 12, padding: 22, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  loginGate: { alignItems: 'center', gap: 12, padding: 22, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
   partyButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14, borderRadius: 13, backgroundColor: colors.surface },
   partyButtonPrimary: { backgroundColor: colors.accent },
-  partyButtonDanger: { backgroundColor: 'rgba(185,28,44,0.12)' },
+  partyButtonDanger: { backgroundColor: colors.dangerSurface },
   partyButtonDisabled: { opacity: 0.48 },
   partyButtonText: { color: colors.text, fontSize: 13, fontWeight: '600' },
-  partyButtonTextPrimary: { color: colors.screen, fontWeight: '700' },
-  partyButtonTextDanger: { color: '#ffaaaa' },
-  activePartyCard: { padding: 16, gap: 13, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.18)' },
+  partyButtonTextPrimary: { color: colors.onAccent, fontWeight: '700' },
+  partyButtonTextDanger: { color: colors.danger },
+  activePartyCard: { padding: 16, gap: 13, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
   activePartyTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   activeRoomCode: { color: colors.text, fontSize: 17, fontWeight: '800', letterSpacing: 1.5, marginTop: 3 },
-  partyDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.08)' },
+  partyDivider: { height: 1, backgroundColor: colors.border },
   activeRoomHint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   connectionHint: { color: colors.muted, fontSize: 11, textAlign: 'center' },
   leaveRoomAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 4 },
   leaveRoomText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
-  createRoomCard: { padding: 17, gap: 10, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.16)' },
-  createRoomIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: 'rgba(174,186,255,0.13)' },
+  createRoomCard: { padding: 17, gap: 10, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.selected },
+  createRoomIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.accentSurface },
   roomActionTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   createRoomButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 3, borderRadius: 13, backgroundColor: colors.accent },
-  createRoomButtonText: { color: colors.screen, fontSize: 13, fontWeight: '700' },
-  joinRoomCard: { padding: 17, gap: 12, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  createRoomButtonText: { color: colors.onAccent, fontSize: 13, fontWeight: '700' },
+  joinRoomCard: { padding: 17, gap: 12, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
   joinRoomHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  joinRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.12)' },
-  codeInputWrap: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  joinRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
+  codeInputWrap: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
   codeInput: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1.1, paddingVertical: 10 },
   codeHint: { color: colors.muted, fontSize: 11, marginTop: -5 },
   loadingCard: { minHeight: 120, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   profileHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 13, padding: 18, borderRadius: 20,
-    backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.18)',
+    backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border,
   },
   profileAvatar: {
     width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 18,
-    backgroundColor: 'rgba(174,186,255,0.13)', borderWidth: 1, borderColor: 'rgba(174,186,255,0.22)',
+    backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border,
   },
-  profileIdentity: { flex: 1, gap: 3 },
+  profileIdentity: { flex: 1, minWidth: 0, gap: 3 },
   eyebrow: { color: colors.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
   profileName: { color: colors.text, fontSize: 19, fontWeight: '700' },
   handle: { color: colors.muted, fontSize: 13 },
-  iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.05)' },
+  iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.surface },
   currentRoom: {
     flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16,
-    backgroundColor: 'rgba(174,186,255,0.08)', borderWidth: 1, borderColor: 'rgba(174,186,255,0.18)',
+    backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border,
   },
-  currentRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.12)' },
+  currentRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
   currentRoomInfo: { flex: 1, gap: 3 },
   currentRoomCode: { color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1 },
   section: { gap: 12 },
@@ -471,29 +520,31 @@ const styles = StyleSheet.create({
   sectionSubtitle: { color: colors.muted, fontSize: 12, marginTop: 3 },
   countBadge: { minWidth: 30, height: 28, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
   countText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
-  emptyCard: { alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 26, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
-  emptyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: 'rgba(174,186,255,0.12)' },
+  emptyCard: { alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 26, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  emptyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: colors.accentSurface },
   emptyTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  roomCard: { padding: 14, gap: 14, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  roomCard: { padding: 14, gap: 14, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
   roomTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  roomAvatar: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: 'rgba(174,186,255,0.12)' },
+  roomAvatar: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.accentSurface },
   roomIdentity: { flex: 1, gap: 3 },
   roomCode: { color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1 },
   roomRole: { color: colors.muted, fontSize: 12 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20 },
-  openPill: { backgroundColor: 'rgba(74,222,128,0.1)' },
-  closedPill: { backgroundColor: 'rgba(176,182,199,0.1)' },
+  openPill: { backgroundColor: colors.successSurface },
+  closedPill: { backgroundColor: colors.dangerSurface },
+  connectingPill: { backgroundColor: colors.warningSurface },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
-  openDot: { backgroundColor: '#4ade80' },
-  closedDot: { backgroundColor: colors.muted },
+  openDot: { backgroundColor: colors.success },
+  closedDot: { backgroundColor: colors.danger },
   statusText: { fontSize: 10, fontWeight: '700' },
-  openText: { color: '#86efac' },
-  closedText: { color: colors.muted },
+  openText: { color: colors.success },
+  closedText: { color: colors.danger },
+  connectingText: { color: colors.warning },
   roomActions: { flexDirection: 'row', gap: 9 },
   secondaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.surface },
   secondaryActionText: { color: colors.text, fontSize: 12, fontWeight: '600' },
   primaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.accent },
-  primaryActionText: { color: colors.screen, fontSize: 12, fontWeight: '700' },
+  primaryActionText: { color: colors.onAccent, fontSize: 12, fontWeight: '700' },
   backAction: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, paddingVertical: 3 },
   backText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
   eventRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 14, backgroundColor: colors.panel },
@@ -502,8 +553,8 @@ const styles = StyleSheet.create({
   eventContent: { color: colors.text, fontSize: 13, lineHeight: 19 },
   eventSender: { color: colors.accent, fontWeight: '700' },
   eventTime: { color: colors.muted, fontSize: 10 },
-  authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel, borderWidth: 1, borderColor: 'rgba(174,186,255,0.16)' },
-  authIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: 'rgba(174,186,255,0.13)' },
+  authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.selected },
+  authIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface },
   authTitle: { color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 3 },
   authSubtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginBottom: 2 },
   authSwitch: { flexDirection: 'row', padding: 4, borderRadius: 13, backgroundColor: colors.screen, marginTop: 4 },
@@ -512,13 +563,13 @@ const styles = StyleSheet.create({
   authSwitchText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   authSwitchTextSelected: { color: colors.text },
   fieldLabel: { color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 3 },
-  inputWrap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  inputWrap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
   authInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 10 },
   passwordVisibilityButton: { minWidth: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-  passwordHint: { color: '#fca5a5', fontSize: 11, marginTop: -4 },
+  passwordHint: { color: colors.danger, fontSize: 11, marginTop: -4 },
   submitAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 5, borderRadius: 14, backgroundColor: colors.accent },
   submitDisabled: { opacity: 0.48 },
-  submitText: { color: colors.screen, fontSize: 14, fontWeight: '700' },
-  errorNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, backgroundColor: 'rgba(185,28,44,0.16)', borderWidth: 1, borderColor: 'rgba(255,100,100,0.18)' },
-  errorText: { flex: 1, color: '#ffb3b3', fontSize: 12, lineHeight: 17 },
+  submitText: { color: colors.onAccent, fontSize: 14, fontWeight: '700' },
+  errorNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, backgroundColor: colors.dangerSurface, borderWidth: 1, borderColor: colors.border },
+  errorText: { flex: 1, color: colors.danger, fontSize: 12, lineHeight: 17 },
 });
