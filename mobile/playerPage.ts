@@ -37,8 +37,17 @@ export const browserPlaybackScript = `
   true;
 `;
 
-export function playerPageScript(landscape: boolean, chatVisible: boolean, unread: number, previews: { id: string; content: string; expiresAt: number }[] = []) {
-  const previewData = previews.map(({ id, content, expiresAt }) => ({ id, content, expiresAt }));
+export function playerPageScript(landscape: boolean, chatVisible: boolean, unread: number, previews: {
+  id: string; content: string; expiresAt: number;
+  attachment?: { type: string; previewUrl?: string; url?: string; title?: string; width?: number; height?: number } | null;
+}[] = []) {
+  const previewData = previews.map(({ id, content, expiresAt, attachment }) => ({
+    id, content, expiresAt,
+    attachment: attachment?.type === 'gif' ? {
+      type: 'gif', previewUrl: attachment.previewUrl, url: attachment.url, title: attachment.title,
+      width: attachment.width, height: attachment.height,
+    } : undefined,
+  }));
   return `
     (() => {
       if (!${siteUrlPattern}.test(location.href)) return;
@@ -197,12 +206,22 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
           if (!player) return;
           if (previewList.parentElement !== player) player.append(previewList);
           previewList.style.visibility = landscapeMode && !chatOpen ? 'visible' : 'hidden';
-          for (const { id, content, expiresAt } of previews) {
+          for (const { id, content, expiresAt, attachment } of previews) {
             if (previewItems.has(id)) continue;
             const remaining = Math.max(0, expiresAt - Date.now());
             const node = document.createElement('div');
             node.className = 'watch-party-preview';
-            node.textContent = content;
+            if (attachment?.type === 'gif' && (attachment.previewUrl || attachment.url)) {
+              const image = document.createElement('img');
+              image.src = attachment.previewUrl || attachment.url;
+              image.alt = attachment.title || 'GIF';
+              if (attachment.width > 0 && attachment.height > 0) {
+                image.style.aspectRatio = attachment.width + ' / ' + attachment.height;
+              }
+              node.append(image);
+            } else {
+              node.textContent = content;
+            }
             node.style.animationDelay = '-' + (5000 - remaining) + 'ms';
             if (remaining) previewList.append(node);
             const timer = setTimeout(() => {

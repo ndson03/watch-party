@@ -38,6 +38,24 @@ export const playerSkin = `
     -webkit-line-clamp: 2;
     animation: watch-party-preview-life 5s both;
   }
+  .watch-party-preview:has(img) {
+    display: block;
+    padding: 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  .watch-party-preview img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(180px, 35vw);
+    max-height: 100px;
+    border-radius: 6px;
+    object-fit: contain;
+  }
   @keyframes watch-party-preview-life {
     0% { opacity: 0; transform: translateX(8px); animation-timing-function: ease-out; }
     6%, 91% { opacity: 1; transform: translateX(0); animation-timing-function: ease-in-out; }
