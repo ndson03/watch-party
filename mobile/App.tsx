@@ -38,6 +38,7 @@ function WatchParty() {
   const [roomId, setRoomId] = useState<string>();
   const [pendingPlayUrl, setPendingPlayUrl] = useState<string>();
   const [draft, setDraft] = useState('');
+  const [showActivityLogs, setShowActivityLogs] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
   const [keyboardTop, setKeyboardTop] = useState(() => Keyboard.metrics()?.screenY);
@@ -454,6 +455,15 @@ function WatchParty() {
                       </View>
                       {!!roomId && (
                         <>
+                          <Pressable accessibilityRole="button"
+                            accessibilityLabel={showActivityLogs ? 'Chỉ hiển thị tin nhắn' : 'Hiển thị cả nhật ký hoạt động'}
+                            style={[styles.chatFilter, !showActivityLogs && styles.chatFilterActive]}
+                            onPress={() => setShowActivityLogs((show) => !show)}>
+                            <Feather name={showActivityLogs ? 'list' : 'message-circle'} size={13} color={showActivityLogs ? colors.muted : colors.accent} />
+                            <Text style={[styles.chatFilterText, !showActivityLogs && styles.chatFilterTextActive]}>
+                              {showActivityLogs ? 'Tất cả' : 'Tin nhắn'}
+                            </Text>
+                          </Pressable>
                           <Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ mã phòng" style={styles.chatAction} onPress={() => { void shareRoom(roomId); }}>
                             <Feather name="share-2" size={17} color={colors.accent} />
                           </Pressable>
@@ -481,26 +491,37 @@ function WatchParty() {
                         <Text style={styles.chatEmptyTitle}>Bắt đầu cuộc trò chuyện</Text>
                         <Text style={styles.chatEmptyHint}>Tin nhắn và hoạt động xem phim sẽ hiện ở đây.</Text>
                       </View>
-                    ) : messages.map((message) => {
+                    ) : messages.filter((message) => showActivityLogs || message.kind !== 'activity').map((message, index, visibleMessages) => {
                       const activity = message.kind === 'activity';
                       const ownMessage = !activity && message.accountId === account.session?.account.id;
-                      const time = new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                      const timestamp = new Date(message.createdAt);
+                      const previousTimestamp = index > 0 ? new Date(visibleMessages[index - 1].createdAt) : undefined;
+                      const showTime = !previousTimestamp ||
+                        timestamp.getFullYear() !== previousTimestamp.getFullYear() ||
+                        timestamp.getMonth() !== previousTimestamp.getMonth() ||
+                        timestamp.getDate() !== previousTimestamp.getDate() ||
+                        timestamp.getHours() !== previousTimestamp.getHours() ||
+                        timestamp.getMinutes() !== previousTimestamp.getMinutes();
+                      const time = timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                       if (activity) {
                         return (
-                          <View key={message.id} style={styles.activityMessage}>
-                            <Feather name="activity" size={13} color={colors.accent} />
-                            <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
-                            <Text style={styles.activityTime}>{time}</Text>
+                          <View key={message.id} style={styles.activityMessageRow}>
+                            <View style={styles.activityMessage}>
+                              <Feather name="activity" size={13} color={colors.accent} />
+                              <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
+                            </View>
+                            {showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
                           </View>
                         );
                       }
                       return (
                         <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
+                          {ownMessage && showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
                           <View style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
                             {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
                             <Text style={styles.chatMessageText}>{message.content}</Text>
-                            <Text style={styles.chatMessageTime}>{time}</Text>
                           </View>
+                          {!ownMessage && showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
                         </View>
                       );
                     })}
@@ -580,6 +601,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatHeadingGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
   chatRoomDetails: { flex: 1, minWidth: 0 },
   chatAction: { minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
+  chatFilter: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, minHeight: 28, borderRadius: 10, backgroundColor: colors.surface },
+  chatFilterActive: { backgroundColor: colors.accentSurface },
+  chatFilterText: { color: colors.muted, fontSize: 10, fontWeight: '600' },
+  chatFilterTextActive: { color: colors.accent },
   chatSend: { minWidth: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   chatTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
@@ -601,18 +626,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatEmptyIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: colors.accentSurface },
   chatEmptyTitle: { color: colors.text, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   chatEmptyHint: { color: colors.muted, fontSize: 11, lineHeight: 16, textAlign: 'center' },
-  chatMessageRow: { flexDirection: 'row', justifyContent: 'flex-start' },
+  chatMessageRow: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'flex-end', gap: 5 },
   chatMessageRowOwn: { justifyContent: 'flex-end' },
   chatBubble: { maxWidth: '88%', paddingHorizontal: 11, paddingTop: 8, paddingBottom: 5, borderRadius: 15, gap: 3 },
   chatBubbleOther: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
   chatBubbleOwn: { backgroundColor: colors.selected, borderBottomRightRadius: 5 },
   chatSender: { color: colors.accent, fontSize: 10, fontWeight: '700' },
   chatMessageText: { color: colors.text, fontSize: 13, lineHeight: 18 },
-  chatMessageTime: { alignSelf: 'flex-end', color: colors.muted, fontSize: 9 },
-  activityMessage: { maxWidth: '100%', flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: colors.surface },
+  chatTimestamp: { color: colors.muted, fontSize: 9, paddingBottom: 2 },
+  activityMessageRow: { flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 5 },
+  activityMessage: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: colors.surface },
   activityMessageText: { flexShrink: 1, color: colors.muted, fontSize: 10, lineHeight: 15 },
   activitySender: { color: colors.accent, fontWeight: '700' },
-  activityTime: { color: colors.muted, fontSize: 8 },
   composer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
   composerInput: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 9 },
   dock: {
