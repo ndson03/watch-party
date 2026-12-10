@@ -70,11 +70,13 @@ app.get('/rooms/:id/history', authenticated(async (req, res, account) => {
 
 app.get('/gifs/search', authenticated(async (req, res) => {
   const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+  const requestedOffset = Number.parseInt(String(req.query.offset ?? '0'), 10);
+  const offset = Number.isFinite(requestedOffset) ? Math.max(0, Math.min(4999, requestedOffset)) : 0;
   const platform = req.query.platform === 'ios' ? 'IOS' : 'ANDROID';
   const apiKey = process.env[`GIPHY_API_KEY_${platform}`] || process.env.GIPHY_API_KEY;
   if (!apiKey) return res.status(503).json({ error: 'Chưa cấu hình GIPHY API key trên server.' });
   if (!query) return res.status(400).json({ error: 'Nhập từ khóa để tìm GIF.' });
-  const params = new URLSearchParams({ api_key: apiKey, q: query, limit: '24', offset: '0', rating: 'g', lang: 'vi' });
+  const params = new URLSearchParams({ api_key: apiKey, q: query, limit: '24', offset: String(offset), rating: 'g', lang: 'vi' });
   const response = await fetch(`https://api.giphy.com/v1/gifs/search?${params}`);
   if (!response.ok) return res.status(response.status === 429 ? 429 : 502).json({ error: 'GIPHY chưa trả được kết quả. Thử lại sau.' });
   const result = await response.json();
@@ -82,9 +84,17 @@ app.get('/gifs/search', authenticated(async (req, res) => {
     const original = item.images?.original;
     const preview = item.images?.fixed_width ?? item.images?.downsized;
     if (typeof item.id !== 'string' || !original?.url || !preview?.url) return [];
-    return [{ id: item.id, title: String(item.title ?? '').slice(0, 120), url: original.url, previewUrl: preview.url, giphyUrl: item.url }];
+    const width = Number(original.width);
+    const height = Number(original.height);
+    const previewWidth = Number(preview.width);
+    const previewHeight = Number(preview.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || !Number.isFinite(previewWidth) || !Number.isFinite(previewHeight) || previewWidth <= 0 || previewHeight <= 0) return [];
+    return [{ id: item.id, title: String(item.title ?? '').slice(0, 120), url: original.url, previewUrl: preview.url, width, height, previewWidth, previewHeight, giphyUrl: item.url }];
   });
-  res.json({ gifs });
+  const pagination = result.pagination ?? {};
+  const nextOffset = Number(pagination.offset ?? offset) + Number(pagination.count ?? result.data?.length ?? gifs.length);
+  const totalCount = Number(pagination.total_count ?? 0);
+  res.json({ gifs, nextOffset, hasMore: Number.isFinite(nextOffset) && nextOffset <= 4999 && nextOffset < totalCount });
 }));
 
 io.use(async (socket, next) => {
@@ -225,10 +235,10 @@ io.on('connection', (socket) => {
   onActiveRoom(socket, 'CHAT_MESSAGE', async (room, { content }) => {
     if (typeof content === 'string' && content.trim()) await saveEvent(socket, room, 'chat', content.trim().slice(0, 1000));
   });
-  onActiveRoom(socket, 'CHAT_GIF', async (room, { id, title, url, previewUrl }) => {
+  onActiveRoom(socket, 'CHAT_GIF', async (room, { id, title, url, previewUrl, width, height }) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
-      !validGiphyUrl(url) || !validGiphyUrl(previewUrl)) return;
-    const attachment = { type: 'gif', id, title: typeof title === 'string' ? title.slice(0, 120) : '', url, previewUrl };
+      !validGiphyUrl(url) || !validGiphyUrl(previewUrl) || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > 10000 || height > 10000) return;
+    const attachment = { type: 'gif', id, title: typeof title === 'string' ? title.slice(0, 120) : '', url, previewUrl, width, height };
     await saveEvent(socket, room, 'chat', attachment.title || 'GIF', { attachment });
   });
   socket.on('disconnect', () => {
