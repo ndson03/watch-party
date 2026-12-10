@@ -162,7 +162,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.profileContent} keyboardShouldPersistTaps="handled">
+    <View style={[styles.screen, styles.profileContent]}>
       {account.restoring ? (
         <View style={styles.loadingCard}>
           <Feather name="loader" size={20} color={colors.accent} />
@@ -206,7 +206,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
           )}
 
           {selected ? (
-            <View style={styles.section}>
+            <View key={selected.room.id} style={styles.section}>
               <Pressable accessibilityRole="button" onPress={() => setSelected(undefined)} style={styles.backAction}>
                 <Feather name="arrow-left" size={17} color={colors.accent} />
                 <Text style={styles.backText}>Tất cả phòng</Text>
@@ -219,25 +219,27 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
                 </View>
                 <View style={styles.countBadge}><Text style={styles.countText}>{selected.events.length}</Text></View>
               </View>
-              {!selected.events.length ? (
-                <View style={styles.emptyCard}>
-                  <Feather name="message-circle" size={22} color={colors.muted} />
-                  <Text style={styles.muted}>Phòng chưa có tin nhắn.</Text>
-                </View>
-              ) : selected.events.map((event) => (
-                <View key={event.id} style={styles.eventRow}>
-                  <View style={styles.eventIcon}>
-                    <Feather name="message-circle" size={15} color={colors.muted} />
+              <ScrollView style={styles.profileList} contentContainerStyle={styles.profileListContent}>
+                {!selected.events.length ? (
+                  <View style={styles.emptyCard}>
+                    <Feather name="message-circle" size={22} color={colors.muted} />
+                    <Text style={styles.muted}>Phòng chưa có tin nhắn.</Text>
                   </View>
-                  <View style={styles.eventBody}>
-                    <Text style={styles.eventContent}><Text style={styles.eventSender}>{event.nickname} </Text>{event.content}</Text>
-                    <Text style={styles.eventTime}>{new Date(event.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</Text>
+                ) : selected.events.map((event) => (
+                  <View key={event.id} style={styles.eventRow}>
+                    <View style={styles.eventIcon}>
+                      <Feather name="message-circle" size={15} color={colors.muted} />
+                    </View>
+                    <View style={styles.eventBody}>
+                      <Text style={styles.eventContent}><Text style={styles.eventSender}>{event.nickname} </Text>{event.content}</Text>
+                      <Text style={styles.eventTime}>{new Date(event.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</Text>
+                    </View>
                   </View>
-                </View>
-              ))}
+                ))}
+              </ScrollView>
             </View>
           ) : (
-            <View style={styles.section}>
+            <View key="room-list" style={styles.section}>
               <View style={styles.sectionHeading}>
                 <View>
                   <Text style={styles.sectionTitle}>Phòng của bạn</Text>
@@ -245,92 +247,96 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
                 </View>
                 <View style={styles.countBadge}><Text style={styles.countText}>{rooms.length}</Text></View>
               </View>
-              {loadingRooms ? (
-                <View style={styles.emptyCard}><Feather name="loader" size={18} color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
-              ) : !rooms.length ? (
-                <View style={styles.emptyCard}>
-                  <View style={styles.emptyIcon}><Feather name="users" size={22} color={colors.accent} /></View>
-                  <Text style={styles.emptyTitle}>Chưa có phòng nào</Text>
-                  <Text style={styles.muted}>Tạo phòng hoặc tham gia cùng bạn bè. Phòng của bạn sẽ xuất hiện ở đây.</Text>
-                </View>
-              ) : rooms.map((room) => (
-                <View key={room.id} style={styles.roomCard}>
-                  <View style={styles.roomTop}>
-                    <View style={styles.roomAvatar}><Feather name="users" size={17} color={colors.accent} /></View>
-                    <View style={styles.roomIdentity}>
-                      <Text style={styles.roomCode}>{room.name || room.id}</Text>
-                      {!!room.name && <Text style={styles.roomRole}>{room.id}</Text>}
-                      <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
-                      <Text style={styles.roomRole}>Ngày tạo · {new Date(room.createdAt).toLocaleDateString('vi-VN')}</Text>
-                    </View>
-                    <View style={[styles.statusPill, room.closed ? styles.closedPill : styles.openPill]}>
-                      <View style={[styles.statusDot, room.closed ? styles.closedDot : styles.openDot]} />
-                      <Text style={[styles.statusText, room.closed ? styles.closedText : styles.openText]}>{room.closed ? 'Đã đóng' : 'Đang mở'}</Text>
-                    </View>
+              <ScrollView style={styles.profileList} contentContainerStyle={styles.profileListContent}>
+                {loadingRooms ? (
+                  <View style={styles.emptyCard}><Feather name="loader" size={18} color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
+                ) : !rooms.length ? (
+                  <View style={styles.emptyCard}>
+                    <View style={styles.emptyIcon}><Feather name="users" size={22} color={colors.accent} /></View>
+                    <Text style={styles.emptyTitle}>Chưa có phòng nào</Text>
+                    <Text style={styles.muted}>Tạo phòng hoặc tham gia cùng bạn bè. Phòng của bạn sẽ xuất hiện ở đây.</Text>
                   </View>
-                  <View style={styles.roomActions}>
-                    <Pressable accessibilityRole="button" onPress={() => void showHistory(room)} style={styles.secondaryAction}>
-                      <Feather name="clock" size={15} color={colors.accent} />
-                      <Text style={styles.secondaryActionText}>Lịch sử</Text>
-                    </Pressable>
-                    {!room.closed && (
-                      <Pressable accessibilityRole="button" onPress={() => onJoin(room.id)} style={styles.primaryAction}>
-                        <Text style={styles.primaryActionText}>Vào phòng</Text>
-                        <Feather name="arrow-up-right" size={15} color={colors.onAccent} />
+                ) : rooms.map((room) => (
+                  <View key={room.id} style={styles.roomCard}>
+                    <View style={styles.roomTop}>
+                      <View style={styles.roomAvatar}><Feather name="users" size={17} color={colors.accent} /></View>
+                      <View style={styles.roomIdentity}>
+                        <Text style={styles.roomCode}>{room.name || room.id}</Text>
+                        {!!room.name && <Text style={styles.roomRole}>{room.id}</Text>}
+                        <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
+                        <Text style={styles.roomRole}>Ngày tạo · {new Date(room.createdAt).toLocaleDateString('vi-VN')}</Text>
+                      </View>
+                      <View style={[styles.statusPill, room.closed ? styles.closedPill : styles.openPill]}>
+                        <View style={[styles.statusDot, room.closed ? styles.closedDot : styles.openDot]} />
+                        <Text style={[styles.statusText, room.closed ? styles.closedText : styles.openText]}>{room.closed ? 'Đã đóng' : 'Đang mở'}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.roomActions}>
+                      <Pressable accessibilityRole="button" onPress={() => void showHistory(room)} style={styles.secondaryAction}>
+                        <Feather name="clock" size={15} color={colors.accent} />
+                        <Text style={styles.secondaryActionText}>Lịch sử</Text>
                       </Pressable>
-                    )}
+                      {!room.closed && (
+                        <Pressable accessibilityRole="button" onPress={() => onJoin(room.id)} style={styles.primaryAction}>
+                          <Text style={styles.primaryActionText}>Vào phòng</Text>
+                          <Feather name="arrow-up-right" size={15} color={colors.onAccent} />
+                        </Pressable>
+                      )}
+                    </View>
                   </View>
-                </View>
-              ))}
+                ))}
+              </ScrollView>
             </View>
           )}
         </>
       ) : (
-        <View style={styles.authCard}>
-          <View style={styles.authHeader}>
-            <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
-            <ThemeToggle />
-          </View>
-          <Text style={styles.authTitle}>{registering ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</Text>
-          <Text style={styles.authSubtitle}>Đăng nhập để lưu phòng và lịch sử xem trên tài khoản của bạn.</Text>
-          <View style={styles.authSwitch}>
-            <Pressable accessibilityRole="tab" accessibilityState={{ selected: !registering }} onPress={() => { setRegistering(false); setError(''); }} style={[styles.authSwitchItem, !registering && styles.authSwitchSelected]}>
-              <Text style={[styles.authSwitchText, !registering && styles.authSwitchTextSelected]}>Đăng nhập</Text>
+        <ScrollView style={styles.profileList} keyboardShouldPersistTaps="handled">
+          <View style={styles.authCard}>
+            <View style={styles.authHeader}>
+              <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
+              <ThemeToggle />
+            </View>
+            <Text style={styles.authTitle}>{registering ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</Text>
+            <Text style={styles.authSubtitle}>Đăng nhập để lưu phòng và lịch sử xem trên tài khoản của bạn.</Text>
+            <View style={styles.authSwitch}>
+              <Pressable accessibilityRole="tab" accessibilityState={{ selected: !registering }} onPress={() => { setRegistering(false); setError(''); }} style={[styles.authSwitchItem, !registering && styles.authSwitchSelected]}>
+                <Text style={[styles.authSwitchText, !registering && styles.authSwitchTextSelected]}>Đăng nhập</Text>
+              </Pressable>
+              <Pressable accessibilityRole="tab" accessibilityState={{ selected: registering }} onPress={() => { setRegistering(true); setError(''); }} style={[styles.authSwitchItem, registering && styles.authSwitchSelected]}>
+                <Text style={[styles.authSwitchText, registering && styles.authSwitchTextSelected]}>Đăng ký</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.fieldLabel}>Tên đăng nhập</Text>
+            <View style={styles.inputWrap}><Feather name="user" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} returnKeyType="next" /></View>
+            {registering && <>
+              <Text style={styles.fieldLabel}>Tên hiển thị</Text>
+              <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
+            </>}
+            <Text style={styles.fieldLabel}>Mật khẩu</Text>
+            <View style={styles.inputWrap}>
+              <Feather name="lock" size={16} color={colors.muted} />
+              <TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry={!passwordVisible} value={password} onChangeText={setPassword} maxLength={128} onSubmitEditing={() => void submit()} returnKeyType="go" />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                accessibilityState={{ selected: passwordVisible }}
+                hitSlop={8}
+                onPress={() => setPasswordVisible((visible) => !visible)}
+                style={styles.passwordVisibilityButton}
+              >
+                <Feather name={passwordVisible ? 'eye-off' : 'eye'} size={18} color={colors.muted} />
+              </Pressable>
+            </View>
+            {passwordTooShort && <Text style={styles.passwordHint}>Mật khẩu cần ít nhất 6 ký tự.</Text>}
+            <Pressable accessibilityRole="button" disabled={submitDisabled} onPress={() => void submit()} style={[styles.submitAction, submitDisabled && styles.submitDisabled]}>
+              <Text style={styles.submitText}>{busy ? 'Đang xử lý…' : registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
+              {!busy && <Feather name="arrow-right" size={17} color={colors.onAccent} />}
             </Pressable>
-            <Pressable accessibilityRole="tab" accessibilityState={{ selected: registering }} onPress={() => { setRegistering(true); setError(''); }} style={[styles.authSwitchItem, registering && styles.authSwitchSelected]}>
-              <Text style={[styles.authSwitchText, registering && styles.authSwitchTextSelected]}>Đăng ký</Text>
-            </Pressable>
           </View>
-          <Text style={styles.fieldLabel}>Tên đăng nhập</Text>
-          <View style={styles.inputWrap}><Feather name="user" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} returnKeyType="next" /></View>
-          {registering && <>
-            <Text style={styles.fieldLabel}>Tên hiển thị</Text>
-            <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
-          </>}
-          <Text style={styles.fieldLabel}>Mật khẩu</Text>
-          <View style={styles.inputWrap}>
-            <Feather name="lock" size={16} color={colors.muted} />
-            <TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry={!passwordVisible} value={password} onChangeText={setPassword} maxLength={128} onSubmitEditing={() => void submit()} returnKeyType="go" />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-              accessibilityState={{ selected: passwordVisible }}
-              hitSlop={8}
-              onPress={() => setPasswordVisible((visible) => !visible)}
-              style={styles.passwordVisibilityButton}
-            >
-              <Feather name={passwordVisible ? 'eye-off' : 'eye'} size={18} color={colors.muted} />
-            </Pressable>
-          </View>
-          {passwordTooShort && <Text style={styles.passwordHint}>Mật khẩu cần ít nhất 6 ký tự.</Text>}
-          <Pressable accessibilityRole="button" disabled={submitDisabled} onPress={() => void submit()} style={[styles.submitAction, submitDisabled && styles.submitDisabled]}>
-            <Text style={styles.submitText}>{busy ? 'Đang xử lý…' : registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
-            {!busy && <Feather name="arrow-right" size={17} color={colors.onAccent} />}
-          </Pressable>
-        </View>
+        </ScrollView>
       )}
       {(error || account.error) && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color={colors.danger} /><Text style={styles.errorText}>{error || account.error}</Text></View>}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -460,7 +466,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   authHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   screen: { flex: 1 },
   partyContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 16 },
-  profileContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 18 },
+  profileContent: { paddingHorizontal: 16, paddingTop: 22, gap: 18 },
+  profileList: { flex: 1, minHeight: 0 },
+  profileListContent: { gap: 12, paddingBottom: 24 },
   muted: { color: colors.muted },
   partyHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 2, paddingBottom: 2 },
   partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border },
@@ -514,7 +522,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   currentRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
   currentRoomInfo: { flex: 1, gap: 3 },
   currentRoomCode: { color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1 },
-  section: { gap: 12 },
+  section: { flex: 1, minHeight: 0, gap: 12 },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
   sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
   sectionSubtitle: { color: colors.muted, fontSize: 12, marginTop: 3 },
