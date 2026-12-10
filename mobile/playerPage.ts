@@ -100,6 +100,24 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         let remotePlayback;
         let expectedPaused;
         let expectedSeek;
+        let lastEpisodeUrl = location.pathname + location.search;
+
+        function reportEpisodeChange() {
+          const episodeUrl = location.pathname + location.search;
+          if (episodeUrl === lastEpisodeUrl || !${playUrlPattern}.test(location.href)) return;
+          lastEpisodeUrl = episodeUrl;
+          window.ReactNativeWebView.postMessage('party-episode:' + location.href);
+        }
+
+        const originalPushState = history.pushState;
+        history.pushState = function(...args) {
+          const result = originalPushState.apply(this, args);
+          reportEpisodeChange();
+          return result;
+        };
+        window.addEventListener('popstate', reportEpisodeChange);
+        window.addEventListener('hashchange', reportEpisodeChange);
+        setInterval(reportEpisodeChange, 500);
 
         function sendPlayback(video, type) {
           if (video !== player?.querySelector('video.vjs-tech') || !Number.isFinite(video.currentTime)) return;
@@ -151,6 +169,10 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
             if (!remoteSeek) sendPlayback(video, 'SEEK');
           });
           video.addEventListener('loadedmetadata', () => applyPlayback(video));
+          video.addEventListener('ended', () => {
+            setTimeout(reportEpisodeChange, 0);
+            setTimeout(reportEpisodeChange, 500);
+          });
         }
         setInterval(() => {
           const video = player?.querySelector('video.vjs-tech');

@@ -24,6 +24,7 @@ function WatchParty() {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const browserView = useRef<WebView<unknown>>(null);
   const partyView = useRef<WebView<unknown>>(null);
+  const requestedPartyUrl = useRef<string>();
   const browserCanGoBack = useRef(false);
   const chatList = useRef<ComponentRef<typeof ScrollView>>(null);
   const [dockBackdrop, setDockBackdrop] = useState<ComponentRef<typeof View> | null>(null);
@@ -68,6 +69,12 @@ function WatchParty() {
   const dockWidth = Math.max(0, Math.min(320, width - insets.left - insets.right - 64));
   const tabWidth = (dockWidth - 12) / tabs.length;
   const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
+
+  function selectPartyUrl(url: string) {
+    if (!playUrlPattern.test(url) || url === partyUrl || url === requestedPartyUrl.current) return;
+    requestedPartyUrl.current = url;
+    selectEpisode(url);
+  }
 
   useEffect(() => {
     if (!partyUrl || playerReady || loadFailed) return;
@@ -356,6 +363,16 @@ function WatchParty() {
                   allowsFullscreenVideo
                   injectedJavaScript={pageScript}
                   mediaPlaybackRequiresUserAction={false}
+                  onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
+                    if (isTopFrame && playUrlPattern.test(url) && url !== partyUrl) {
+                      selectPartyUrl(url);
+                      return false;
+                    }
+                    return true;
+                  }}
+                  onNavigationStateChange={({ url }) => {
+                    selectPartyUrl(url);
+                  }}
                   onLoadStart={() => {
                     setPlayerReady(false);
                     setLoadFailed(false);
@@ -368,6 +385,10 @@ function WatchParty() {
                   renderError={(_domain, code, description) => renderPageError(code, description, () => partyView.current?.reload())}
                   onMessage={({ nativeEvent }) => {
                     if (!siteUrlPattern.test(nativeEvent.url)) return;
+                    if (nativeEvent.data.startsWith('party-episode:') && inPlayback) {
+                      const nextUrl = nativeEvent.data.slice('party-episode:'.length);
+                      selectPartyUrl(nextUrl);
+                    }
                     if (nativeEvent.data.startsWith('party-playback:') && inPlayback) {
                       try {
                         const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));
