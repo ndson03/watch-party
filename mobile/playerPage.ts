@@ -2,7 +2,7 @@ import { playerIcons, playerSkin } from './playerSkin';
 
 export const SITE = 'https://phimfoe.com/';
 export const siteUrlPattern = /^https:\/\/(?:www\.)?phimfoe\.com(?:[/?#]|$)/;
-export const playUrlPattern = /^https:\/\/(?:www\.)?phimfoe\.com\/api\/play\/[^/?#]+(?:[/?#]|$)/;
+export const playUrlPattern = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[^/?#]+(?:[/?#]|$)/;
 
 export const browserPlaybackScript = `
   (() => {
@@ -13,10 +13,25 @@ export const browserPlaybackScript = `
     document.head.append(style);
     document.addEventListener('click', (event) => {
       const link = event.target.closest?.('a[href]');
-      if (!link || !${playUrlPattern}.test(link.href)) return;
+      if (link && ${playUrlPattern}.test(link.href)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        window.ReactNativeWebView.postMessage(link.href);
+        return;
+      }
+
+      // Episode playback uses a season/episode selector and a button. Open
+      // the site's watch page directly with the selected episode id.
+      const button = event.target.closest?.('button[title="Xem"]');
+      if (!button) return;
+      const controls = button.parentElement;
+      const episodeId = controls?.querySelector('select')?.value;
+      if (!episodeId) return;
+      const playUrl = new URL('/watch/' + encodeURIComponent(episodeId), location.origin).href;
+      if (!${playUrlPattern}.test(playUrl)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      window.ReactNativeWebView.postMessage(link.href);
+      window.ReactNativeWebView.postMessage(playUrl);
     }, true);
   })();
   true;

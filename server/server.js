@@ -158,7 +158,7 @@ io.on('connection', (socket) => {
   });
 
   onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl }) => {
-    if (typeof playUrl !== 'string' || !/^https:\/\/(?:www\.)?phimfoe\.com\/api\/play\/[a-zA-Z0-9_-]+(?:\?[^#]*)?$/.test(playUrl) ||
+    if (typeof playUrl !== 'string' || !/^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[a-zA-Z0-9_-]+(?:\?[^#]*)?$/.test(playUrl) ||
       playUrl.length > 1500) return;
     const previousUrl = room.playback.playUrl;
     const nextUrl = new URL(playUrl);

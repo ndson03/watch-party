@@ -35,6 +35,7 @@ function WatchParty() {
   const tabPosition = useRef(new Animated.Value(tabIndex)).current;
   const account = usePartyAccount();
   const [roomId, setRoomId] = useState<string>();
+  const [pendingPlayUrl, setPendingPlayUrl] = useState<string>();
   const [draft, setDraft] = useState('');
   const [chatOpen, setChatOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
@@ -113,6 +114,12 @@ function WatchParty() {
       partyView.current?.injectJavaScript(`window.watchPartyApplyPlayback?.(${JSON.stringify(playback)}); true;`);
     }
   }, [playback, playerReady]);
+
+  useEffect(() => {
+    if (!roomId || !pendingPlayUrl) return;
+    selectEpisode(pendingPlayUrl);
+    setPendingPlayUrl(undefined);
+  }, [roomId, pendingPlayUrl, selectEpisode]);
 
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (event) => {
@@ -241,6 +248,8 @@ function WatchParty() {
     if (tab !== 'Browser' || !playUrlPattern.test(url)) return;
     if (roomId) {
       selectEpisode(url);
+    } else {
+      setPendingPlayUrl(url);
     }
     setTab('Party');
   }
