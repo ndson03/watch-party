@@ -23,7 +23,8 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 16_384 });
 const liveRooms = new Map();
 const queues = new Map();
-const roomCode = /^[A-F0-9]{12}$/;
+const roomCode = /^(?:[A-Z]{6}|[A-F0-9]{12})$/;
+const roomAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 function inRoom(id, operation) {
   const previous = queues.get(id) ?? Promise.resolve();
@@ -38,17 +39,22 @@ app.get('/', (_req, res) => res.json({ name: 'watch-party-api', ok: true, health
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: liveRooms.size }));
 app.get('/rooms', authenticated(async (_req, res, account) => {
   const { rows } = await db.query(
-    'SELECT r.id, r.owner_id = $1 AS "isOwner", r.created_at AS "createdAt", COALESCE(r.expires_at <= now(), false) AS closed ' +
+    'SELECT r.id, r.name, r.owner_id = $1 AS "isOwner", r.created_at AS "createdAt", COALESCE(r.expires_at <= now(), false) AS closed ' +
     'FROM room_members m JOIN rooms r ON r.id = m.room_id WHERE m.account_id = $1 ORDER BY m.last_joined_at DESC',
     [account.id],
   );
   res.json(rows);
 }));
-app.post('/rooms', authenticated(async (_req, res, account) => {
-  const id = crypto.randomBytes(6).toString('hex').toUpperCase();
-  await db.query("WITH created AS (INSERT INTO rooms (id,owner_id,expires_at) VALUES ($1,$2,now() + interval '10 minutes') RETURNING id) " +
-    'INSERT INTO room_members (room_id,account_id) SELECT id,$2 FROM created', [id, account.id]);
-  res.status(201).json({ id });
+app.post('/rooms', authenticated(async (req, res, account) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (name.length > 60) return res.status(400).json({ error: 'Tên phòng tối đa 60 ký tự.' });
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const id = Array.from({ length: 6 }, () => roomAlphabet[crypto.randomInt(roomAlphabet.length)]).join('');
+    const { rowCount } = await db.query("WITH created AS (INSERT INTO rooms (id,owner_id,name,expires_at) VALUES ($1,$2,$3,now() + interval '10 minutes') ON CONFLICT (id) DO NOTHING RETURNING id) " +
+      'INSERT INTO room_members (room_id,account_id) SELECT id,$2 FROM created', [id, account.id, name || null]);
+    if (rowCount) return res.status(201).json({ id });
+  }
+  res.status(503).json({ error: 'Chưa tạo được mã phòng. Vui lòng thử lại.' });
 }));
 app.get('/rooms/:id/history', authenticated(async (req, res, account) => {
   const { rowCount } = await db.query('SELECT 1 FROM room_members WHERE room_id = $1 AND account_id = $2', [req.params.id, account.id]);
@@ -67,6 +73,10 @@ io.use(async (socket, next) => {
     next(new Error('Không kết nối được máy chủ.'));
   }
 });
+
+function broadcastPresence(room) {
+  io.to(room.id).emit('ROOM_PRESENCE', { name: room.name, memberCount: new Set(room.members.values()).size });
+}
 
 function snapshot(room, socketId) {
   return { ...room.playback, roomId: room.id, leaderId: room.leaderId, isLeader: room.leaderId === socketId };
@@ -120,15 +130,15 @@ io.on('connection', (socket) => {
     void inRoom(roomId, async () => {
       if (!socket.connected || socket.data.roomId) return;
       const { rows } = await db.query(
-        'UPDATE rooms SET expires_at = NULL, last_active_at = now() WHERE id = $1 AND (expires_at IS NULL OR expires_at > now()) RETURNING playback', [roomId]);
+        'UPDATE rooms SET expires_at = NULL, last_active_at = now() WHERE id = $1 AND (expires_at IS NULL OR expires_at > now()) RETURNING playback, name', [roomId]);
       if (!rows.length) {
         socket.emit('ROOM_ERROR', 'Phòng không tồn tại hoặc đã đóng.');
         return;
       }
-      const room = liveRooms.get(roomId) ?? { id: roomId, playback: rows[0].playback, members: new Set(), leaderId: socket.id };
+      const room = liveRooms.get(roomId) ?? { id: roomId, name: rows[0].name, playback: rows[0].playback, members: new Map(), leaderId: socket.id };
       liveRooms.set(roomId, room);
       socket.data.roomId = roomId;
-      room.members.add(socket.id);
+      room.members.set(socket.id, socket.data.account.id);
       const joined = await db.query('INSERT INTO room_members (room_id,account_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
         [roomId, socket.data.account.id]);
       if (joined.rowCount) await saveEvent(socket, room, 'activity', 'đã tham gia phòng');
@@ -137,6 +147,7 @@ io.on('connection', (socket) => {
       await socket.join(roomId);
       socket.emit('ROOM_HISTORY', await history(roomId));
       socket.emit('ROOM_STATE', snapshot(room, socket.id));
+      broadcastPresence(room);
     }).catch((error) => { console.error(error.message); socket.emit('ROOM_ERROR', 'Không vào được phòng.'); });
   });
 
@@ -190,9 +201,10 @@ io.on('connection', (socket) => {
         await db.query("UPDATE rooms SET expires_at = now() + interval '10 minutes', playback = $2 WHERE id = $1",
           [roomId, { ...room.playback, isPlaying: false }]);
       } else if (room.leaderId === socket.id) {
-        room.leaderId = room.members.values().next().value;
+        room.leaderId = room.members.keys().next().value;
         io.to(room.leaderId).emit('LEADER_ASSIGNED', { isLeader: true });
       }
+      if (room.members.size) broadcastPresence(room);
     }).catch((error) => console.error(error.message));
   });
 });

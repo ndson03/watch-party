@@ -30,6 +30,7 @@ async function initialize() {
     );
     CREATE INDEX IF NOT EXISTS room_events_history ON room_events(room_id, created_at, id);
     ALTER TABLE rooms ADD COLUMN IF NOT EXISTS last_active_at timestamptz;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS name text;
     UPDATE rooms SET expires_at = COALESCE(last_active_at, created_at) + interval '10 minutes',
       playback = playback || '{"isPlaying":false}'::jsonb WHERE expires_at IS NULL;
   `);
