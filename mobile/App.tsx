@@ -12,6 +12,7 @@ import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlP
 import { colors } from './theme';
 import { usePartyChat } from './usePartyChat';
 import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAccount';
+import { roomCodePattern } from './partyApi';
 
 const tabs = ['Profile', 'Browser', 'Party'] as const;
 type Tab = (typeof tabs)[number];
@@ -22,7 +23,7 @@ function WatchParty() {
   const partyView = useRef<WebView<unknown>>(null);
   const browserCanGoBack = useRef(false);
   const chatList = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
+  const { tab: requestedTab, room: invitedRoom } = useLocalSearchParams<{ tab?: string; room?: string }>();
   const tab = tabs.find((name) => name === requestedTab) ?? 'Browser';
   const account = usePartyAccount();
   const [roomId, setRoomId] = useState<string>();
@@ -45,6 +46,23 @@ function WatchParty() {
   const chatVisible = inPlayback && (!expanded || chatOpen);
   const typingInChat = chatVisible && keyboardVisible;
   const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
+
+  useEffect(() => {
+    if (typeof invitedRoom !== 'string' || !roomCodePattern.test(invitedRoom)) return;
+    if (!account.session?.token) {
+      if (requestedTab !== 'Profile') router.setParams({ tab: 'Profile' });
+      return;
+    }
+    if (invitedRoom !== roomId) {
+      setPlayerReady(false);
+      setLoadFailed(false);
+      setLoadingPage(false);
+      setDraft('');
+      setChatOpen(false);
+      setRoomId(invitedRoom);
+    }
+    router.setParams({ room: undefined, tab: 'Party' });
+  }, [account.session?.token, invitedRoom, requestedTab, roomId]);
 
   useEffect(() => {
     if (playerReady && playback) {

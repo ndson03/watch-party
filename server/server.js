@@ -37,6 +37,12 @@ function inRoom(id, operation) {
 
 app.get('/', (_req, res) => res.json({ name: 'watch-party-api', ok: true, health: '/health' }));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: liveRooms.size }));
+app.get('/invite/:id', (req, res) => {
+  const { id } = req.params;
+  if (!roomCode.test(id)) return res.status(404).send('Mã phòng không hợp lệ.');
+  const link = `watchparty:///?room=${id}`;
+  res.type('html').send(`<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lời mời Watch Party</title><body><main><h1>Watch Party</h1><p>Mã phòng: ${id}</p><p><a href="${link}">Mở app và vào phòng</a></p><p>Bạn cần cài Watch Party để vào phòng.</p></main><script>location.href = "${link}";</script></body></html>`);
+});
 app.get('/rooms', authenticated(async (_req, res, account) => {
   const { rows } = await db.query(
     'SELECT r.id, r.name, r.owner_id = $1 AS "isOwner", r.created_at AS "createdAt", COALESCE(r.expires_at <= now(), false) AS closed ' +

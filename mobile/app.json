@@ -2,6 +2,7 @@
   "expo": {
     "name": "Watch Party",
     "slug": "watch-party",
+    "scheme": "watchparty",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
