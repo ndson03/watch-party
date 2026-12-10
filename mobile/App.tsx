@@ -4,7 +4,7 @@ import { BlurView } from 'expo-blur';
 import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation';
 import { Accelerometer } from 'expo-sensors';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -95,13 +95,7 @@ function WatchParty() {
 
   useEffect(() => {
     if (!party) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setRequestedLandscape(undefined);
-      router.setParams({ tab: 'Browser' });
-      return true;
-    });
     return () => {
-      subscription.remove();
       void unlockAsync().catch((error) => console.warn('Could not restore screen orientation', error));
     };
   }, [party]);
@@ -150,7 +144,7 @@ function WatchParty() {
     router.setParams({ tab: nextTab });
   }
 
-  async function changeOrientation(nextLandscape: boolean) {
+  const changeOrientation = useCallback(async (nextLandscape: boolean) => {
     if (!inPlayback || changingOrientation.current || landscape === nextLandscape) return;
     changingOrientation.current = true;
     try {
@@ -162,7 +156,22 @@ function WatchParty() {
     } finally {
       changingOrientation.current = false;
     }
-  }
+  }, [inPlayback, landscape]);
+
+  useEffect(() => {
+    if (!party) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (expanded) {
+        if (chatOpen) setChatOpen(false);
+        else void changeOrientation(false);
+        return true;
+      }
+      setRequestedLandscape(undefined);
+      router.setParams({ tab: 'Browser' });
+      return true;
+    });
+    return () => subscription.remove();
+  }, [party, expanded, chatOpen, changeOrientation]);
 
   function openPlaybackPage(url: string) {
     if (tab !== 'Browser' || !playUrlPattern.test(url)) return;
@@ -215,7 +224,7 @@ function WatchParty() {
       <Stack.Screen options={{ navigationBarHidden: expanded }} />
       <StatusBar style="light" hidden={expanded} />
       {tab === 'Profile' && (
-        <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} />
+        <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
       )}
 
       <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>

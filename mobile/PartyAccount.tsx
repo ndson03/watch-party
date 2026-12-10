@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
 
 export function shareRoom(id: string) {
@@ -60,8 +60,9 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   );
 }
 
-export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
+export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBack }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id: string) => void;
+  onBack: () => void;
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -74,6 +75,18 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [selected, setSelected] = useState<{ room: RoomSummary; events: RoomEvent[] }>();
   const token = account.session?.token;
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selected) setSelected(undefined);
+      else if (!token && registering) {
+        setRegistering(false);
+        setError('');
+      } else onBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selected, token, registering, onBack]);
   const passwordTooShort = password.length > 0 && password.length < 6;
   const submitDisabled = busy || !username.trim() || password.length < 6 || (registering && !nickname.trim());
 
