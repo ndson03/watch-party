@@ -51,8 +51,8 @@ export const playerSkin = `
     display: block;
     width: auto;
     height: auto;
-    max-width: min(180px, 35vw);
-    max-height: 100px;
+    max-width: min(220px, 40vw);
+    max-height: 120px;
     border-radius: 6px;
     object-fit: contain;
   }
