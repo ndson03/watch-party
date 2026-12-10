@@ -412,9 +412,13 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
       ) : (
         <>
           <View style={styles.createRoomCard}>
-            <View style={styles.createRoomIcon}><Feather name="plus" size={20} color={colors.accent} /></View>
-            <Text style={styles.roomActionTitle}>Tạo phòng mới</Text>
-            <Text style={styles.muted}>Mở một phòng riêng và mời bạn bè tham gia bằng mã phòng.</Text>
+            <View style={styles.roomActionHeading}>
+              <View style={styles.roomActionIcon}><Feather name="plus" size={17} color={colors.accent} /></View>
+              <View style={styles.roomIdentity}>
+                <Text style={styles.roomActionTitle}>Tạo phòng mới</Text>
+                <Text style={styles.sectionSubtitle}>Mở phòng riêng và mời bạn bè bằng mã phòng</Text>
+              </View>
+            </View>
             <View style={styles.codeInputWrap}>
               <TextInput keyboardAppearance={mode} accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
                 style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
@@ -426,8 +430,8 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
           </View>
 
           <View style={styles.joinRoomCard}>
-            <View style={styles.joinRoomHeading}>
-              <View style={styles.joinRoomIcon}><Feather name="log-in" size={17} color={colors.accent} /></View>
+            <View style={styles.roomActionHeading}>
+              <View style={styles.roomActionIcon}><Feather name="log-in" size={17} color={colors.accent} /></View>
               <View style={styles.roomIdentity}>
                 <Text style={styles.roomActionTitle}>Tham gia phòng</Text>
                 <Text style={styles.sectionSubtitle}>Nhập mã 6 chữ cái do bạn bè chia sẻ</Text>
@@ -491,13 +495,12 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   leaveRoomAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 4 },
   leaveRoomText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   createRoomCard: { padding: 17, gap: 10, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.selected },
-  createRoomIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.accentSurface },
   roomActionTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   createRoomButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 3, borderRadius: 13, backgroundColor: colors.accent },
   createRoomButtonText: { color: colors.onAccent, fontSize: 13, fontWeight: '700' },
   joinRoomCard: { padding: 17, gap: 12, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
-  joinRoomHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  joinRoomIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
+  roomActionHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  roomActionIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
   codeInputWrap: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
   codeInput: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1.1, paddingVertical: 10 },
   codeHint: { color: colors.muted, fontSize: 11, marginTop: -5 },
