@@ -105,7 +105,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
     setError('');
     try {
       const events = await partyRequest<RoomEvent[]>(`/rooms/${room.id}/history`, token);
-      setSelected({ room, events });
+      setSelected({ room, events: events.filter((event) => event.kind === 'chat') });
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -165,18 +165,19 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
                 <View>
                   <Text style={styles.sectionTitle}>Lịch sử phòng</Text>
                   <Text style={styles.sectionSubtitle}>Mã phòng · {selected.room.id}</Text>
+                  <Text style={styles.sectionSubtitle}>Ngày tạo · {new Date(selected.room.createdAt).toLocaleDateString('vi-VN')}</Text>
                 </View>
                 <View style={styles.countBadge}><Text style={styles.countText}>{selected.events.length}</Text></View>
               </View>
               {!selected.events.length ? (
                 <View style={styles.emptyCard}>
                   <Feather name="message-circle" size={22} color={colors.muted} />
-                  <Text style={styles.muted}>Phòng chưa có tin nhắn hoặc hoạt động.</Text>
+                  <Text style={styles.muted}>Phòng chưa có tin nhắn.</Text>
                 </View>
               ) : selected.events.map((event) => (
                 <View key={event.id} style={styles.eventRow}>
-                  <View style={[styles.eventIcon, event.kind === 'activity' && styles.activityIcon]}>
-                    <Feather name={event.kind === 'activity' ? 'activity' : 'message-circle'} size={15} color={event.kind === 'activity' ? colors.accent : colors.muted} />
+                  <View style={styles.eventIcon}>
+                    <Feather name="message-circle" size={15} color={colors.muted} />
                   </View>
                   <View style={styles.eventBody}>
                     <Text style={styles.eventContent}><Text style={styles.eventSender}>{event.nickname} </Text>{event.content}</Text>
@@ -210,6 +211,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
                       <Text style={styles.roomCode}>{room.name || room.id}</Text>
                       {!!room.name && <Text style={styles.roomRole}>{room.id}</Text>}
                       <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
+                      <Text style={styles.roomRole}>Ngày tạo · {new Date(room.createdAt).toLocaleDateString('vi-VN')}</Text>
                     </View>
                     <View style={[styles.statusPill, room.closed ? styles.closedPill : styles.openPill]}>
                       <View style={[styles.statusDot, room.closed ? styles.closedDot : styles.openDot]} />
@@ -483,7 +485,6 @@ const styles = StyleSheet.create({
   backText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
   eventRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 14, backgroundColor: colors.panel },
   eventIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
-  activityIcon: { backgroundColor: 'rgba(174,186,255,0.12)' },
   eventBody: { flex: 1, gap: 5 },
   eventContent: { color: colors.text, fontSize: 13, lineHeight: 19 },
   eventSender: { color: colors.accent, fontWeight: '700' },
