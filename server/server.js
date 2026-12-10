@@ -23,8 +23,8 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 16_384 });
 const liveRooms = new Map();
 const queues = new Map();
-const roomCode = /^(?:[A-Z]{6}|[A-F0-9]{12})$/;
-const roomAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const roomCode = /^\d{6}$/;
+const roomAlphabet = '0123456789';
 
 function inRoom(id, operation) {
   const previous = queues.get(id) ?? Promise.resolve();

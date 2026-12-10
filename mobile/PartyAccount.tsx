@@ -531,27 +531,27 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
               <View style={styles.roomActionIcon}><Feather name="log-in" size={17} color={colors.accent} /></View>
               <View style={styles.roomIdentity}>
                 <Text style={styles.roomActionTitle}>Tham gia phòng</Text>
-                <Text style={styles.sectionSubtitle}>Nhập mã 6 chữ cái do bạn bè chia sẻ</Text>
+                <Text style={styles.sectionSubtitle}>Nhập mã 6 chữ số do bạn bè chia sẻ</Text>
               </View>
             </View>
             <View style={styles.codeInputWrap}>
               <Feather name="hash" size={17} color={colors.muted} />
               <TextInput onFocus={revealFocusedInput} keyboardAppearance={mode}
                 accessibilityLabel="Mã phòng"
+                keyboardType="number-pad"
                 style={styles.codeInput}
-                placeholder="VD: KMFZTP"
+                placeholder="VD: 482731"
                 placeholderTextColor={colors.muted}
-                autoCapitalize="characters"
                 autoCorrect={false}
-                maxLength={12}
+                maxLength={6}
                 value={code}
-                onChangeText={(value) => setCode(value.replace(/[^a-z0-9]/gi, '').toUpperCase())}
+                onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
                 returnKeyType="go"
                 onSubmitEditing={() => { if (validCode) onJoin(code); }}
               />
               {!!code && <Pressable accessibilityRole="button" accessibilityLabel="Xóa mã phòng" onPress={() => setCode('')}><Feather name="x-circle" size={17} color={colors.muted} /></Pressable>}
             </View>
-            <Text style={styles.codeHint}>{validCode ? 'Mã hợp lệ, bạn có thể vào phòng.' : 'Mã phòng mới gồm 6 chữ cái.'}</Text>
+            <Text style={styles.codeHint}>{validCode ? 'Mã hợp lệ, bạn có thể vào phòng.' : 'Mã phòng gồm 6 chữ số.'}</Text>
             <Button label="Tham gia phòng" icon="arrow-right" variant="primary" disabled={!validCode} onPress={() => onJoin(code)} />
           </View>
         </>
