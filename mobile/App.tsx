@@ -65,6 +65,12 @@ function WatchParty() {
   const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
 
   useEffect(() => {
+    if (!typingInChat) return;
+    const frame = requestAnimationFrame(() => chatList.current?.scrollToEnd({ animated: false }));
+    return () => cancelAnimationFrame(frame);
+  }, [typingInChat]);
+
+  useEffect(() => {
     const animation = Animated.timing(tabPosition, {
       toValue: tabIndex,
       duration: 200,
@@ -406,6 +412,7 @@ function WatchParty() {
                     keyboardShouldPersistTaps="handled"
                     style={styles.messages}
                     contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
+                    onLayout={typingInChat ? () => chatList.current?.scrollToEnd({ animated: false }) : undefined}
                     onContentSizeChange={() => chatList.current?.scrollToEnd({ animated: false })}
                   >
                     {!messages.length ? (
