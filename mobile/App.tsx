@@ -513,10 +513,7 @@ function WatchParty() {
                             accessibilityLabel={showActivityLogs ? 'Chỉ hiển thị tin nhắn' : 'Hiển thị cả nhật ký hoạt động'}
                             style={[styles.chatFilter, !showActivityLogs && styles.chatFilterActive]}
                             onPress={() => setShowActivityLogs((show) => !show)}>
-                            <Feather name={showActivityLogs ? 'list' : 'message-circle'} size={13} color={showActivityLogs ? colors.muted : colors.accent} />
-                            <Text style={[styles.chatFilterText, !showActivityLogs && styles.chatFilterTextActive]}>
-                              {showActivityLogs ? 'Tất cả' : 'Tin nhắn'}
-                            </Text>
+                            <Feather name={showActivityLogs ? 'list' : 'message-circle'} size={15} color={showActivityLogs ? colors.muted : colors.accent} />
                           </Pressable>
                           <Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ mã phòng" style={styles.chatAction} onPress={() => { void shareRoom(roomId); }}>
                             <Feather name="share-2" size={17} color={colors.accent} />
@@ -676,10 +673,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatHeadingGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
   chatRoomDetails: { flex: 1, minWidth: 0 },
   chatAction: { minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
-  chatFilter: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, minHeight: 28, borderRadius: 10, backgroundColor: colors.surface },
+  chatFilter: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
   chatFilterActive: { backgroundColor: colors.accentSurface },
-  chatFilterText: { color: colors.muted, fontSize: 10, fontWeight: '600' },
-  chatFilterTextActive: { color: colors.accent },
   chatSend: { minWidth: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   chatTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
