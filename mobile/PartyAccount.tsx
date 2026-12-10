@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
 
 export function shareRoom(id: string) {
@@ -128,8 +128,17 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
               <Text style={styles.handle}>@{account.session.account.username}</Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất" onPress={() => {
-              void account.logout().then(() => { setRooms([]); setSelected(undefined); onLogout(); })
-                .catch((failure) => setError(failure.message));
+              Alert.alert('Đăng xuất?', roomId ? 'Bạn cũng sẽ rời phòng xem chung hiện tại.' : 'Bạn sẽ cần đăng nhập lại để sử dụng Party.', [
+                { text: 'Hủy', style: 'cancel' },
+                {
+                  text: 'Đăng xuất',
+                  style: 'destructive',
+                  onPress: () => {
+                    void account.logout().then(() => { setRooms([]); setSelected(undefined); onLogout(); })
+                      .catch((failure) => Alert.alert('Không thể đăng xuất', failure.message));
+                  },
+                },
+              ]);
             }} style={styles.iconButton}>
               <Feather name="log-out" size={18} color={colors.muted} />
             </Pressable>
@@ -276,6 +285,7 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
   onLeave: () => void; onBrowse: () => void; onProfile: () => void;
 }) {
   const [code, setCode] = useState('');
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const validCode = roomCodePattern.test(code);
@@ -288,7 +298,6 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
     }
     catch (problem) { setFailure((problem as Error).message); }
     finally { setBusy(false); }
-  const [name, setName] = useState('');
   }
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.partyContent} keyboardShouldPersistTaps="handled">
@@ -315,6 +324,8 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
             <View style={styles.roomIdentity}>
               <Text style={styles.eyebrow}>PHÒNG HIỆN TẠI</Text>
               <Text style={styles.activeRoomCode}>{roomId}</Text>
+              {!!presence?.name && <Text style={styles.roomActionTitle}>{presence.name}</Text>}
+              {presence && <Text style={styles.sectionSubtitle}>{presence.memberCount} người đang kết nối</Text>}
             </View>
             <View style={[styles.statusPill, connected ? styles.openPill : styles.closedPill]}>
               {connected ? <View style={[styles.statusDot, styles.openDot]} /> : <ActivityIndicator size="small" color={colors.muted} />}
@@ -324,8 +335,6 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
           <View style={styles.partyDivider} />
           <Text style={styles.activeRoomHint}>Chia sẻ mã này để bạn bè vào cùng phòng. Phòng sẽ tự đóng sau khi mọi người rời đi 10 phút.</Text>
           <Button label="Chia sẻ mã phòng" icon="share-2" onPress={() => { void shareRoom(roomId); }} />
-              {!!presence?.name && <Text style={styles.roomActionTitle}>{presence.name}</Text>}
-              {presence && <Text style={styles.sectionSubtitle}>{presence.memberCount} người đang kết nối</Text>}
           <Button label="Chọn phim trong Browser" icon="search" variant="primary" onPress={onBrowse} disabled={!connected} />
           {!connected && <Text style={styles.connectionHint}>{error || 'Đang kết nối lại với phòng…'}</Text>}
           <Pressable accessibilityRole="button" onPress={onLeave} style={styles.leaveRoomAction}>
@@ -339,6 +348,10 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
             <View style={styles.createRoomIcon}><Feather name="plus" size={20} color={colors.accent} /></View>
             <Text style={styles.roomActionTitle}>Tạo phòng mới</Text>
             <Text style={styles.muted}>Mở một phòng riêng và mời bạn bè tham gia bằng mã phòng.</Text>
+            <View style={styles.codeInputWrap}>
+              <TextInput accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
+                style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
+            </View>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void create()} style={[styles.createRoomButton, busy && styles.partyButtonDisabled]}>
               {busy ? <ActivityIndicator size="small" color={colors.screen} /> : <Feather name="plus" size={17} color={colors.screen} />}
               <Text style={styles.createRoomButtonText}>{busy ? 'Đang tạo phòng…' : 'Tạo phòng'}</Text>
@@ -348,10 +361,6 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
           <View style={styles.joinRoomCard}>
             <View style={styles.joinRoomHeading}>
               <View style={styles.joinRoomIcon}><Feather name="log-in" size={17} color={colors.accent} /></View>
-            <View style={styles.codeInputWrap}>
-              <TextInput accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
-                style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
-            </View>
               <View style={styles.roomIdentity}>
                 <Text style={styles.roomActionTitle}>Tham gia phòng</Text>
                 <Text style={styles.sectionSubtitle}>Nhập mã 6 chữ cái do bạn bè chia sẻ</Text>

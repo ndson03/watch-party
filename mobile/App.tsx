@@ -160,9 +160,18 @@ function WatchParty() {
       setLoadFailed(false);
       setLoadingPage(false);
       setDraft('');
+      setChatOpen(false);
       setRoomId(id);
     }
     if (id) setTab('Party');
+  }
+
+  function confirmLeaveRoom() {
+    if (!roomId) return;
+    Alert.alert('Thoát phòng?', 'Bạn sẽ rời phiên xem chung hiện tại.', [
+      { text: 'Hủy', style: 'cancel' },
+      { text: 'Thoát phòng', style: 'destructive', onPress: () => switchRoom() },
+    ]);
   }
 
   function renderPageError(code: number, description: string, retry: () => void) {
@@ -181,7 +190,7 @@ function WatchParty() {
     <SafeAreaView style={styles.screen} edges={typingInChat ? ['top', 'left', 'right'] : undefined}>
       <StatusBar style="light" />
       {tab === 'Profile' && (
-        <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={() => switchRoom()} onJoin={switchRoom} />
+        <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} />
       )}
 
       <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
@@ -212,10 +221,11 @@ function WatchParty() {
         {party && !partyUrl && <PartyLobby
           token={account.session?.token}
           roomId={roomId}
+          presence={presence}
           connected={connected}
           error={roomError}
           onJoin={switchRoom}
-          onLeave={() => switchRoom()}
+          onLeave={confirmLeaveRoom}
           onBrowse={() => setTab('Browser')}
           onProfile={() => setTab('Profile')}
         />}
@@ -246,7 +256,6 @@ function WatchParty() {
                 try {
                   const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));
                   if (['PLAY', 'PAUSE', 'SEEK', 'HEARTBEAT'].includes(event?.type) &&
-          presence={presence}
                     Number.isFinite(event.currentTime) && event.currentTime >= 0 &&
                     typeof event.isPlaying === 'boolean' && typeof event.episodeUrl === 'string') {
                     sendPlayback(event);
