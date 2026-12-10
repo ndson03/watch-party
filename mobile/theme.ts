@@ -19,7 +19,7 @@ export const palettes = {
     success: '#86efac', successSurface: '#183225', warning: '#fbbf24', warningSurface: '#382c12',
     danger: '#fca5a5', dangerSurface: '#401f26', unread: '#b91c2c',
     info: '#93c5fd', infoSurface: '#162c49',
-    tabSurface: 'rgba(9,9,9,0.84)',
+    tabSurface: 'rgba(0,0,0,0.84)',
   },
 };
 

@@ -58,6 +58,9 @@ function WatchParty() {
   const chatVisible = inPlayback && (!expanded || chatOpen);
   const typingInChat = chatVisible && keyboardVisible;
   const showDock = !expanded && !keyboardVisible;
+  const dockTint = Platform.OS === 'android'
+    ? mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'
+    : mode;
   const dockInset = showDock ? dockClearance : 0;
   const landscapeChatWidth = Math.max(220, width * 0.35);
   const dockWidth = Math.max(0, Math.min(320, width - insets.left - insets.right - 64));
@@ -281,6 +284,11 @@ function WatchParty() {
         <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios' && !chatVisible}
           style={[styles.content, !chatVisible && keyboardVisible && keyboardOverlap > 0 && { paddingBottom: keyboardOverlap }]}>
           <BlurTargetView ref={setDockBackdrop} style={styles.content}>
+            <View
+              collapsable={false}
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, { backgroundColor: colors.screen }]}
+            />
             {tab === 'Profile' && (
               <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
             )}
@@ -475,7 +483,7 @@ function WatchParty() {
       {showDock && (
         <View style={[styles.dock, { bottom: insets.bottom + 4, width: dockWidth }]}>
           <View style={styles.tabs}>
-            {dockBackdrop && <BlurView blurTarget={blurTarget} intensity={36} tint={mode} blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />}
+            {dockBackdrop && <BlurView blurTarget={blurTarget} intensity={36} tint={dockTint} blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />}
             <Animated.View pointerEvents="none" style={[
               styles.tabIndicator,
               { width: tabWidth, transform: [{ translateX: Animated.multiply(tabPosition, tabWidth) }] },
