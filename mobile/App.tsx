@@ -5,7 +5,7 @@ import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation
 import { Accelerometer } from 'expo-sensors';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, BackHandler, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlPattern } from './playerPage';
@@ -42,7 +42,8 @@ function WatchParty() {
   const [contentHeight, setContentHeight] = useState(0);
   const [keyboardOverlap, setKeyboardOverlap] = useState(0);
   const [playerReady, setPlayerReady] = useState(false);
-  const [loadingPage, setLoadingPage] = useState(false);
+  const [playerTimedOut, setPlayerTimedOut] = useState(false);
+  const [playerAttempt, setPlayerAttempt] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [requestedLandscape, setRequestedLandscape] = useState<boolean>();
   const changingOrientation = useRef(false);
@@ -66,6 +67,12 @@ function WatchParty() {
   const dockWidth = Math.max(0, Math.min(320, width - insets.left - insets.right - 64));
   const tabWidth = (dockWidth - 12) / tabs.length;
   const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
+
+  useEffect(() => {
+    if (!partyUrl || playerReady || loadFailed) return;
+    const timeout = setTimeout(() => setPlayerTimedOut(true), 20_000);
+    return () => clearTimeout(timeout);
+  }, [partyUrl, sourceVersion, playerAttempt, playerReady, loadFailed]);
 
   useEffect(() => {
     if (!typingInChat) return;
@@ -93,7 +100,7 @@ function WatchParty() {
     if (invitedRoom !== roomId) {
       setPlayerReady(false);
       setLoadFailed(false);
-      setLoadingPage(false);
+      setPlayerTimedOut(false);
       setDraft('');
       setChatOpen(false);
       setRoomId(invitedRoom);
@@ -242,7 +249,7 @@ function WatchParty() {
     if (id !== roomId) {
       setPlayerReady(false);
       setLoadFailed(false);
-      setLoadingPage(false);
+      setPlayerTimedOut(false);
       setDraft('');
       setChatOpen(false);
       setRoomId(id);
@@ -333,7 +340,7 @@ function WatchParty() {
               {partyUrl && <View style={[styles.video, inPlayback && !expanded && { flex: 0, flexShrink: 1, height: width * 9 / 16 }]}>
                 {partyUrl && <WebView<unknown>
                   ref={partyView}
-                  key={`${partyUrl}:${sourceVersion}`}
+                  key={`${partyUrl}:${sourceVersion}:${playerAttempt}`}
                   source={{ uri: partyUrl }}
                   originWhitelist={['https://*']}
                   sharedCookiesEnabled
@@ -343,9 +350,8 @@ function WatchParty() {
                   onLoadStart={() => {
                     setPlayerReady(false);
                     setLoadFailed(false);
-                    setLoadingPage(true);
+                    setPlayerTimedOut(false);
                   }}
-                  onLoadEnd={() => setLoadingPage(false)}
                   onError={({ nativeEvent: { code, description, url } }) => {
                     setLoadFailed(true);
                     console.warn('WebView load failed', { code, description, url });
@@ -366,7 +372,10 @@ function WatchParty() {
                       }
                     }
                     if (nativeEvent.data.startsWith('party-preview-ended:')) dismissPreview(nativeEvent.data.slice('party-preview-ended:'.length));
-                    if (nativeEvent.data === 'party-player-ready') setPlayerReady(true);
+                    if (nativeEvent.data === 'party-player-ready') {
+                      setPlayerReady(true);
+                      setPlayerTimedOut(false);
+                    }
                     if (nativeEvent.data === 'party-player-missing') setPlayerReady(false);
                     if (nativeEvent.data === 'party-toggle-chat' && expanded) setChatOpen((open) => !open);
                     if (nativeEvent.data === 'party-expand') void changeOrientation(true);
@@ -374,9 +383,22 @@ function WatchParty() {
                   }}
                 />}
                 {!playerReady && !loadFailed && (
-                  <View style={styles.error}>
-                    <Text style={styles.heading}>{loadingPage ? 'Đang mở trình phát…' : partyUrl ? 'Chưa tìm thấy trình phát' : 'Chưa chọn phim'}</Text>
-                    {!loadingPage && <Text style={styles.hint}>Dùng nút Quay lại của Android để chọn phim trong Browser.</Text>}
+                  <View style={playerTimedOut ? styles.error : styles.playerLoading}>
+                    {playerTimedOut ? (
+                      <>
+                        <Text style={styles.heading}>Trình phát tải quá lâu</Text>
+                        <Pressable accessibilityRole="button" style={styles.retry} onPress={() => {
+                          setPlayerTimedOut(false);
+                          setPlayerAttempt((attempt) => attempt + 1);
+                        }}>
+                          <Text style={styles.label}>Thử lại</Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <>
+                        <ActivityIndicator color={colors.accent} size="large" />
+                      </>
+                    )}
                   </View>
                 )}
               </View>}
@@ -540,6 +562,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   heading: { color: colors.text, fontSize: 19, fontWeight: '600', marginBottom: 8 },
   hint: { color: colors.muted, fontSize: 14 },
   error: { ...StyleSheet.absoluteFill, backgroundColor: colors.panel, padding: 16, justifyContent: 'center' },
+  playerLoading: { ...StyleSheet.absoluteFill, backgroundColor: colors.panel, alignItems: 'center', justifyContent: 'center', gap: 10 },
   retry: { alignSelf: 'flex-start', marginTop: 12, padding: 10, borderRadius: 8, backgroundColor: colors.selected },
   messages: { flex: 1, minHeight: 0, marginBottom: 8 },
   messagesContent: { gap: 8, paddingVertical: 3 },
