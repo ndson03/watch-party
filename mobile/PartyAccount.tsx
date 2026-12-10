@@ -2,7 +2,11 @@ import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { partyRequest, type Account, type RoomEvent, type RoomSummary } from './partyApi';
+import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
+
+export function shareRoom(id: string) {
+  return Share.share({ message: id });
+}
 import { colors } from './theme';
 
 const sessionKey = 'watch-party-session';
@@ -194,7 +198,8 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
                   <View style={styles.roomTop}>
                     <View style={styles.roomAvatar}><Feather name="users" size={17} color={colors.accent} /></View>
                     <View style={styles.roomIdentity}>
-                      <Text style={styles.roomCode}>{room.id}</Text>
+                      <Text style={styles.roomCode}>{room.name || room.id}</Text>
+                      {!!room.name && <Text style={styles.roomRole}>{room.id}</Text>}
                       <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
                     </View>
                     <View style={[styles.statusPill, room.closed ? styles.closedPill : styles.openPill]}>
@@ -265,20 +270,25 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin }: {
   );
 }
 
-export function PartyLobby({ token, roomId, connected, error, onJoin, onLeave, onBrowse, onProfile }: {
+export function PartyLobby({ token, roomId, presence, connected, error, onJoin, onLeave, onBrowse, onProfile }: {
+  presence?: RoomPresence;
   token?: string; roomId?: string; connected: boolean; error: string; onJoin: (id: string) => void;
   onLeave: () => void; onBrowse: () => void; onProfile: () => void;
 }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  const validCode = /^[A-F0-9]{12}$/.test(code);
+  const validCode = roomCodePattern.test(code);
   async function create() {
     setBusy(true);
     setFailure('');
-    try { onJoin((await partyRequest<{ id: string }>('/rooms', token, {})).id); }
+    try {
+      onJoin((await partyRequest<{ id: string }>('/rooms', token, { name: name.trim() })).id);
+      setName('');
+    }
     catch (problem) { setFailure((problem as Error).message); }
     finally { setBusy(false); }
+  const [name, setName] = useState('');
   }
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.partyContent} keyboardShouldPersistTaps="handled">
@@ -313,7 +323,9 @@ export function PartyLobby({ token, roomId, connected, error, onJoin, onLeave, o
           </View>
           <View style={styles.partyDivider} />
           <Text style={styles.activeRoomHint}>Chia sẻ mã này để bạn bè vào cùng phòng. Phòng sẽ tự đóng sau khi mọi người rời đi 10 phút.</Text>
-          <Button label="Chia sẻ mã phòng" icon="share-2" onPress={() => { void Share.share({ message: `Mã phòng Watch Party: ${roomId}` }); }} />
+          <Button label="Chia sẻ mã phòng" icon="share-2" onPress={() => { void shareRoom(roomId); }} />
+              {!!presence?.name && <Text style={styles.roomActionTitle}>{presence.name}</Text>}
+              {presence && <Text style={styles.sectionSubtitle}>{presence.memberCount} người đang kết nối</Text>}
           <Button label="Chọn phim trong Browser" icon="search" variant="primary" onPress={onBrowse} disabled={!connected} />
           {!connected && <Text style={styles.connectionHint}>{error || 'Đang kết nối lại với phòng…'}</Text>}
           <Pressable accessibilityRole="button" onPress={onLeave} style={styles.leaveRoomAction}>
@@ -336,9 +348,13 @@ export function PartyLobby({ token, roomId, connected, error, onJoin, onLeave, o
           <View style={styles.joinRoomCard}>
             <View style={styles.joinRoomHeading}>
               <View style={styles.joinRoomIcon}><Feather name="log-in" size={17} color={colors.accent} /></View>
+            <View style={styles.codeInputWrap}>
+              <TextInput accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
+                style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
+            </View>
               <View style={styles.roomIdentity}>
                 <Text style={styles.roomActionTitle}>Tham gia phòng</Text>
-                <Text style={styles.sectionSubtitle}>Nhập mã 12 ký tự do bạn bè chia sẻ</Text>
+                <Text style={styles.sectionSubtitle}>Nhập mã 6 chữ cái do bạn bè chia sẻ</Text>
               </View>
             </View>
             <View style={styles.codeInputWrap}>
@@ -346,19 +362,19 @@ export function PartyLobby({ token, roomId, connected, error, onJoin, onLeave, o
               <TextInput
                 accessibilityLabel="Mã phòng"
                 style={styles.codeInput}
-                placeholder="VD: A1B2C3D4E5F6"
+                placeholder="VD: KMFZTP"
                 placeholderTextColor={colors.muted}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 maxLength={12}
                 value={code}
-                onChangeText={(value) => setCode(value.replace(/[^a-f0-9]/gi, '').toUpperCase())}
+                onChangeText={(value) => setCode(value.replace(/[^a-z0-9]/gi, '').toUpperCase())}
                 returnKeyType="go"
                 onSubmitEditing={() => { if (validCode) onJoin(code); }}
               />
               {!!code && <Pressable accessibilityRole="button" accessibilityLabel="Xóa mã phòng" onPress={() => setCode('')}><Feather name="x-circle" size={17} color={colors.muted} /></Pressable>}
             </View>
-            <Text style={styles.codeHint}>{validCode ? 'Mã hợp lệ, bạn có thể vào phòng.' : `Còn ${12 - code.length} ký tự`}</Text>
+            <Text style={styles.codeHint}>{validCode ? 'Mã hợp lệ, bạn có thể vào phòng.' : 'Mã phòng mới gồm 6 chữ cái.'}</Text>
             <Button label="Tham gia phòng" icon="arrow-right" variant="primary" disabled={!validCode} onPress={() => onJoin(code)} />
           </View>
         </>

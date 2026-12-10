@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
-import { serverUrl, type RoomEvent } from './partyApi';
+import { serverUrl, type RoomEvent, type RoomPresence } from './partyApi';
 
 type ChatMessage = RoomEvent;
 
@@ -15,6 +15,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   const pendingEpisode = useRef<string | undefined>(undefined);
   const [playback, setPlayback] = useState<(PlaybackState & { heartbeat: boolean })>();
   const [connected, setConnected] = useState(false);
+  const [presence, setPresence] = useState<RoomPresence>();
   const [socketRoomId, setSocketRoomId] = useState<string>();
   const [error, setError] = useState('');
   const [selectedSource, setSelectedSource] = useState<string>();
@@ -43,6 +44,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     socket.current = connection;
     pendingEpisode.current = undefined;
     connection.on('connect', () => {
+      setPresence(undefined);
       if (!initialized) {
         setChat({ messages: [], unread: 0, previews: [] });
         setSelectedSource(undefined);
@@ -54,6 +56,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     });
     connection.on('connect_error', (failure) => setError(failure.message));
     connection.on('ROOM_ERROR', setError);
+    connection.on('ROOM_PRESENCE', setPresence);
     connection.on('ROOM_HISTORY', (messages: ChatMessage[]) => setChat((current) => ({ ...current, messages })));
     function receive(state: PlaybackState & { playUrl?: string }, heartbeat = false) {
       if (state.playUrl) {
@@ -145,6 +148,6 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   }
 
   const activeRoom = Boolean(roomId && socketRoomId === roomId);
-  return { ...chat, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, dismissPreview,
+  return { ...chat, presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, dismissPreview,
     playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode };
 }

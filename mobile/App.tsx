@@ -38,7 +38,7 @@ function WatchParty() {
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
-  const { messages, unread, previews, connected, error: roomError, send, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
+  const { messages, unread, previews, presence, connected, error: roomError, send, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
   const partyUrl = selectedSource && playUrlPattern.test(selectedSource) ? selectedSource : undefined;
   const inPlayback = party && Boolean(partyUrl);
   const expanded = inPlayback && landscape;
@@ -246,6 +246,7 @@ function WatchParty() {
                 try {
                   const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));
                   if (['PLAY', 'PAUSE', 'SEEK', 'HEARTBEAT'].includes(event?.type) &&
+          presence={presence}
                     Number.isFinite(event.currentTime) && event.currentTime >= 0 &&
                     typeof event.isPlaying === 'boolean' && typeof event.episodeUrl === 'string') {
                     sendPlayback(event);
