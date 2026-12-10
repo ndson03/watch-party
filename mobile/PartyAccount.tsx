@@ -1,12 +1,58 @@
 import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
 import { useTheme, type ThemeColors } from './theme';
 
 export function shareRoom(id: string) {
   return Share.share({ message: id });
+}
+
+function useKeyboardScroll() {
+  const ref = useRef<ScrollView>(null);
+  const offset = useRef(0);
+  const frame = useRef<number | undefined>(undefined);
+
+  function revealFocusedInput() {
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined;
+      const scroll = ref.current;
+      const viewport = scroll?.getNativeScrollRef();
+      const input = TextInput.State.currentlyFocusedInput();
+      if (!scroll || !viewport || !input || !Keyboard.isVisible()) return;
+      viewport.measureInWindow((_x, top, _width, height) => {
+        input.measureInWindow((_inputX, inputTop, _inputWidth, inputHeight) => {
+          if (input !== TextInput.State.currentlyFocusedInput() || ref.current !== scroll) return;
+          const overflow = inputTop + inputHeight + 12 - (top + height);
+          const underflow = inputTop - top - 8;
+          const adjustment = overflow > 0 ? overflow : Math.min(0, underflow);
+          if (adjustment) scroll.scrollTo({ y: Math.max(0, offset.current + adjustment), animated: true });
+        });
+      });
+    });
+  }
+
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', revealFocusedInput);
+    return () => {
+      subscription.remove();
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    };
+  }, []);
+
+  return {
+    revealFocusedInput,
+    scrollProps: {
+      ref,
+      onLayout: revealFocusedInput,
+      scrollEventThrottle: 16,
+      onScroll: (event: import('react-native').NativeSyntheticEvent<import('react-native').NativeScrollEvent>) => {
+        offset.current = event.nativeEvent.contentOffset.y;
+      },
+    },
+  };
 }
 
 function ThemeToggle() {
@@ -102,6 +148,7 @@ export function PartyProfile({ account, roomId, bottomInset, onLogout, onLeave, 
 }) {
   const { colors, mode } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { revealFocusedInput, scrollProps } = useKeyboardScroll();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -291,7 +338,7 @@ export function PartyProfile({ account, roomId, bottomInset, onLogout, onLeave, 
           )}
         </>
       ) : (
-        <ScrollView style={styles.profileList} contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
+        <ScrollView {...scrollProps} style={styles.profileList} contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
           <View style={styles.authCard}>
             <View style={styles.authHeader}>
               <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
@@ -308,15 +355,15 @@ export function PartyProfile({ account, roomId, bottomInset, onLogout, onLeave, 
               </Pressable>
             </View>
             <Text style={styles.fieldLabel}>Tên đăng nhập</Text>
-            <View style={styles.inputWrap}><Feather name="user" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} returnKeyType="next" /></View>
+            <View style={styles.inputWrap}><Feather name="user" size={16} color={colors.muted} /><TextInput onFocus={revealFocusedInput} keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập tên đăng nhập" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} returnKeyType="next" /></View>
             {registering && <>
               <Text style={styles.fieldLabel}>Tên hiển thị</Text>
-              <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
+              <View style={styles.inputWrap}><Feather name="smile" size={16} color={colors.muted} /><TextInput onFocus={revealFocusedInput} keyboardAppearance={mode} style={styles.authInput} placeholder="Bạn bè sẽ thấy tên này" placeholderTextColor={colors.muted} value={nickname} onChangeText={setNickname} returnKeyType="next" /></View>
             </>}
             <Text style={styles.fieldLabel}>Mật khẩu</Text>
             <View style={styles.inputWrap}>
               <Feather name="lock" size={16} color={colors.muted} />
-              <TextInput keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry={!passwordVisible} value={password} onChangeText={setPassword} maxLength={128} onSubmitEditing={() => void submit()} returnKeyType="go" />
+              <TextInput onFocus={revealFocusedInput} keyboardAppearance={mode} style={styles.authInput} placeholder="Nhập mật khẩu" placeholderTextColor={colors.muted} secureTextEntry={!passwordVisible} value={password} onChangeText={setPassword} maxLength={128} onSubmitEditing={() => void submit()} returnKeyType="go" />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
@@ -349,6 +396,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
 }) {
   const { colors, mode } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { revealFocusedInput, scrollProps } = useKeyboardScroll();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -365,7 +413,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
     finally { setBusy(false); }
   }
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.partyContent, { paddingBottom: bottomInset + 16 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView {...scrollProps} style={styles.screen} contentContainerStyle={[styles.partyContent, { paddingBottom: bottomInset + 16 }]} keyboardShouldPersistTaps="handled">
       <View style={styles.partyHeader}>
         <View style={styles.partyHeaderIcon}><Feather name="film" size={23} color={colors.accent} /></View>
         <View style={styles.partyHeaderCopy}>
@@ -422,7 +470,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
               </View>
             </View>
             <View style={styles.codeInputWrap}>
-              <TextInput keyboardAppearance={mode} accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
+              <TextInput onFocus={revealFocusedInput} keyboardAppearance={mode} accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
                 style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
             </View>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void create()} style={[styles.createRoomButton, busy && styles.partyButtonDisabled]}>
@@ -441,7 +489,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
             </View>
             <View style={styles.codeInputWrap}>
               <Feather name="hash" size={17} color={colors.muted} />
-              <TextInput keyboardAppearance={mode}
+              <TextInput onFocus={revealFocusedInput} keyboardAppearance={mode}
                 accessibilityLabel="Mã phòng"
                 style={styles.codeInput}
                 placeholder="VD: KMFZTP"
