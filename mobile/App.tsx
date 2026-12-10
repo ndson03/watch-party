@@ -8,6 +8,7 @@ import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } 
 import { ActivityIndicator, Alert, Animated, BackHandler, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
+import * as SecureStore from 'expo-secure-store';
 import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlPattern } from './playerPage';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
@@ -15,6 +16,8 @@ import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAcc
 import { roomCodePattern } from './partyApi';
 
 const tabs = ['Profile', 'Browser', 'Party'] as const;
+const defaultQuickMessages = [':)))', '😂', '👍'];
+const previousDefaultQuickMessages = [':)))', 'haha', '😂', '❤️', '👍', '😮'];
 const dockClearance = 76;
 type Tab = (typeof tabs)[number];
 const tabIcons: Record<Tab, keyof typeof Feather.glyphMap> = { Profile: 'user', Browser: 'search', Party: 'play' };
@@ -24,7 +27,7 @@ function WatchParty() {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const browserView = useRef<WebView<unknown>>(null);
   const partyView = useRef<WebView<unknown>>(null);
-  const requestedPartyUrl = useRef<string>();
+  const requestedPartyUrl = useRef<string | undefined>(undefined);
   const browserCanGoBack = useRef(false);
   const chatList = useRef<ComponentRef<typeof ScrollView>>(null);
   const [dockBackdrop, setDockBackdrop] = useState<ComponentRef<typeof View> | null>(null);
@@ -35,9 +38,13 @@ function WatchParty() {
   const tabIndex = tabs.indexOf(tab);
   const tabPosition = useRef(new Animated.Value(tabIndex)).current;
   const account = usePartyAccount();
+  const [quickMessages, setQuickMessages] = useState(defaultQuickMessages);
+  const [loadedQuickMessageKey, setLoadedQuickMessageKey] = useState<string>();
+  const quickMessageStorageKey = account.session ? `watch-party-quick-messages-${account.session.account.id}` : undefined;
   const [roomId, setRoomId] = useState<string>();
   const [pendingPlayUrl, setPendingPlayUrl] = useState<string>();
   const [draft, setDraft] = useState('');
+  const [quickMessagesOpen, setQuickMessagesOpen] = useState(false);
   const [showActivityLogs, setShowActivityLogs] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
@@ -71,6 +78,41 @@ function WatchParty() {
   const tabWidth = (dockWidth - 12) / tabs.length;
   const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
 
+  useEffect(() => {
+    if (!quickMessageStorageKey) return;
+    let active = true;
+    setLoadedQuickMessageKey(undefined);
+    void SecureStore.getItemAsync(quickMessageStorageKey).then((stored) => {
+      if (!active) return;
+      if (stored) {
+        try {
+          const parsed: unknown = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')) {
+            const previousDefaultsMatch = previousDefaultQuickMessages.every((item, index) => parsed[index] === item);
+            setQuickMessages(previousDefaultsMatch
+              ? [...defaultQuickMessages, ...parsed.slice(previousDefaultQuickMessages.length)]
+              : parsed);
+          }
+        } catch (error) {
+          console.warn('Could not restore quick messages', error);
+        }
+      } else setQuickMessages(defaultQuickMessages);
+      setLoadedQuickMessageKey(quickMessageStorageKey);
+    }).catch((error) => {
+      if (!active) return;
+      console.warn('Could not restore quick messages', error);
+      setQuickMessages(defaultQuickMessages);
+      setLoadedQuickMessageKey(quickMessageStorageKey);
+    });
+    return () => { active = false; };
+  }, [quickMessageStorageKey]);
+
+  useEffect(() => {
+    if (!quickMessageStorageKey || loadedQuickMessageKey !== quickMessageStorageKey) return;
+    void SecureStore.setItemAsync(quickMessageStorageKey, JSON.stringify(quickMessages))
+      .catch((error) => console.warn('Could not save quick messages', error));
+  }, [loadedQuickMessageKey, quickMessageStorageKey, quickMessages]);
+
   function selectPartyUrl(url: string) {
     if (!playUrlPattern.test(url) || url === partyUrl || url === requestedPartyUrl.current) return;
     requestedPartyUrl.current = url;
@@ -88,6 +130,12 @@ function WatchParty() {
     const frame = requestAnimationFrame(() => chatList.current?.scrollToEnd({ animated: false }));
     return () => cancelAnimationFrame(frame);
   }, [typingInChat]);
+
+  useEffect(() => {
+    if (!messages.length) return;
+    const frame = requestAnimationFrame(() => chatList.current?.scrollToEnd({ animated: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [messages.length]);
 
   useEffect(() => {
     const animation = Animated.timing(tabPosition, {
@@ -280,6 +328,12 @@ function WatchParty() {
     chatList.current?.scrollToEnd({ animated: true });
   }
 
+  function sendQuickMessage(message: string) {
+    if (!send(message)) return;
+    setQuickMessagesOpen(false);
+    chatList.current?.scrollToEnd({ animated: true });
+  }
+
   function confirmLeaveRoom() {
     if (!roomId) return;
     Alert.alert('Thoát phòng?', 'Bạn sẽ rời phiên xem chung hiện tại.', [
@@ -314,7 +368,7 @@ function WatchParty() {
               style={[StyleSheet.absoluteFill, { backgroundColor: colors.screen }]}
             />
             {tab === 'Profile' && (
-              <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
+              <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} quickMessages={quickMessages} onQuickMessagesChange={setQuickMessages} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
             )}
 
             <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
@@ -479,6 +533,7 @@ function WatchParty() {
                   )}
                   <ScrollView
                     ref={chatList}
+                    showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
                     style={styles.messages}
                     contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
@@ -526,7 +581,27 @@ function WatchParty() {
                       );
                     })}
                   </ScrollView>
+                  {quickMessagesOpen && !typingInChat && quickMessages.length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+                      pointerEvents="box-none"
+                      style={[styles.quickMessagesOverlay, { bottom: dockInset + (expanded ? 58 : 46) }]} contentContainerStyle={styles.quickMessagesContent}>
+                        {quickMessages.map((message) => (
+                          <Pressable key={message} accessibilityRole="button" accessibilityLabel={`Gửi ${message}`}
+                            disabled={!connected} onPress={() => sendQuickMessage(message)}
+                            style={[styles.quickMessageChip, !connected && styles.quickMessageDisabled]}>
+                            <Text style={styles.quickMessageText}>{message}</Text>
+                          </Pressable>
+                        ))}
+                    </ScrollView>
+                  )}
                   <View style={styles.composer}>
+                    <Pressable accessibilityRole="button"
+                      accessibilityLabel={quickMessagesOpen ? 'Đóng tin nhắn nhanh' : 'Mở tin nhắn nhanh'}
+                      accessibilityState={{ expanded: quickMessagesOpen }}
+                      style={styles.quickMessageToggle}
+                      onPress={() => setQuickMessagesOpen((open) => !open)}>
+                      <Feather name={quickMessagesOpen ? 'x' : 'plus'} size={17} color={quickMessagesOpen ? colors.accent : colors.muted} />
+                    </Pressable>
                     <TextInput
                       keyboardAppearance={mode}
                       accessibilityLabel="Tin nhắn"
@@ -614,6 +689,11 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatStatusOffline: { backgroundColor: colors.danger },
   chatStatusText: { color: colors.muted, fontSize: 10 },
   chatConnectionHint: { color: colors.muted, fontSize: 11, marginBottom: 6 },
+  quickMessagesOverlay: { position: 'absolute', left: 12, right: 12, height: 42, zIndex: 5, overflow: 'visible' },
+  quickMessagesContent: { alignItems: 'center', gap: 7, paddingHorizontal: 2 },
+  quickMessageChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: colors.accentSurface },
+  quickMessageDisabled: { opacity: 0.45 },
+  quickMessageText: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   heading: { color: colors.text, fontSize: 19, fontWeight: '600', marginBottom: 8 },
   hint: { color: colors.muted, fontSize: 14 },
   error: { ...StyleSheet.absoluteFill, backgroundColor: colors.panel, padding: 16, justifyContent: 'center' },
@@ -639,6 +719,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   activityMessageText: { flexShrink: 1, color: colors.muted, fontSize: 10, lineHeight: 15 },
   activitySender: { color: colors.accent, fontWeight: '700' },
   composer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
+  quickMessageToggle: { width: 30, height: 34, alignItems: 'center', justifyContent: 'center' },
   composerInput: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 9 },
   dock: {
     position: 'absolute', alignSelf: 'center',

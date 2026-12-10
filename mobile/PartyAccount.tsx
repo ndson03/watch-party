@@ -141,8 +141,9 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   );
 }
 
-export function PartyProfile({ account, roomId, connected, bottomInset, onLogout, onLeave, onJoin, onBack }: {
+export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, onLogout, onLeave, onJoin, onBack }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id: string) => void;
+  quickMessages: string[]; onQuickMessagesChange: (messages: string[]) => void;
   bottomInset: number;
   connected: boolean;
   onBack: () => void;
@@ -160,6 +161,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, onLogout
   const [error, setError] = useState('');
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [selected, setSelected] = useState<{ room: RoomSummary; events: RoomEvent[] }>();
+  const [quickMessageDraft, setQuickMessageDraft] = useState('');
   const token = account.session?.token;
 
   useEffect(() => {
@@ -175,6 +177,13 @@ export function PartyProfile({ account, roomId, connected, bottomInset, onLogout
   }, [selected, token, registering, onBack]);
   const passwordTooShort = password.length > 0 && password.length < 6;
   const submitDisabled = busy || !username.trim() || password.length < 6 || (registering && !nickname.trim());
+
+  function addQuickMessage() {
+    const message = quickMessageDraft.trim();
+    if (!message || quickMessages.includes(message)) return;
+    onQuickMessagesChange([...quickMessages, message]);
+    setQuickMessageDraft('');
+  }
 
   useEffect(() => {
     if (!token) return;
@@ -278,6 +287,36 @@ export function PartyProfile({ account, roomId, connected, bottomInset, onLogout
             </View>
           ) : (
             <View key="room-list" style={styles.section}>
+              <View style={styles.quickSettingsCard}>
+                <View style={styles.quickSettingsHeading}>
+                  <Feather name="message-circle" size={17} color={colors.accent} />
+                  <View style={styles.profileIdentity}>
+                    <Text style={styles.quickSettingsTitle}>Tin nhắn nhanh</Text>
+                  </View>
+                </View>
+                <View style={styles.quickSettingsInputRow}>
+                  <TextInput keyboardAppearance={mode} accessibilityLabel="Tin nhắn nhanh mới" value={quickMessageDraft}
+                    onChangeText={setQuickMessageDraft} onSubmitEditing={addQuickMessage} returnKeyType="done"
+                    maxLength={80} placeholder="Nhập câu hoặc emoji" placeholderTextColor={colors.muted}
+                    style={styles.quickSettingsInput} />
+                  <Pressable accessibilityRole="button" accessibilityLabel="Thêm tin nhắn nhanh"
+                    disabled={!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())}
+                    onPress={addQuickMessage} style={[styles.quickSettingsAdd, (!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())) && styles.partyButtonDisabled]}>
+                    <Feather name="plus" size={17} color={colors.onAccent} />
+                  </Pressable>
+                </View>
+                <View style={styles.quickSettingsList}>
+                  {quickMessages.map((message) => (
+                    <View key={message} style={styles.quickSettingsChip}>
+                      <Text style={styles.quickSettingsChipText}>{message}</Text>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Xóa ${message} khỏi tin nhắn nhanh`}
+                        hitSlop={6} onPress={() => onQuickMessagesChange(quickMessages.filter((item) => item !== message))}>
+                        <Feather name="x" size={13} color={colors.muted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              </View>
               <View style={styles.sectionHeading}>
                 <View>
                   <Text style={styles.sectionTitle}>Phòng của bạn</Text>
@@ -522,6 +561,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   profileContent: { paddingHorizontal: 16, paddingTop: 22, gap: 18 },
   profileList: { flex: 1, minHeight: 0 },
   profileListContent: { gap: 12 },
+  quickSettingsCard: { padding: 14, gap: 11, borderRadius: 16, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  quickSettingsHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  quickSettingsTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  quickSettingsInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  quickSettingsInput: { flex: 1, minHeight: 42, paddingHorizontal: 11, borderRadius: 11, backgroundColor: colors.screen, color: colors.text, fontSize: 13 },
+  quickSettingsAdd: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: colors.accent },
+  quickSettingsList: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  quickSettingsChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, backgroundColor: colors.accentSurface },
+  quickSettingsChipText: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   muted: { color: colors.muted },
   partyHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 2, paddingBottom: 2 },
   partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border },
