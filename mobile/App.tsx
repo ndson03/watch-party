@@ -1,12 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
+import { BlurTargetView, BlurView } from 'expo-blur';
 import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation';
 import { Accelerometer } from 'expo-sensors';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Animated, BackHandler, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlPattern } from './playerPage';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
@@ -15,8 +15,9 @@ import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAcc
 import { roomCodePattern } from './partyApi';
 
 const tabs = ['Profile', 'Browser', 'Party'] as const;
+const dockClearance = 76;
 type Tab = (typeof tabs)[number];
-const tabIcons: Record<Tab, keyof typeof Feather.glyphMap> = { Profile: 'user', Browser: 'globe', Party: 'users' };
+const tabIcons: Record<Tab, keyof typeof Feather.glyphMap> = { Profile: 'user', Browser: 'search', Party: 'play' };
 
 function WatchParty() {
   const { colors, mode } = useTheme();
@@ -25,8 +26,12 @@ function WatchParty() {
   const partyView = useRef<WebView<unknown>>(null);
   const browserCanGoBack = useRef(false);
   const chatList = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [dockBackdrop, setDockBackdrop] = useState<ComponentRef<typeof View> | null>(null);
+  const blurTarget = useMemo(() => ({ current: dockBackdrop }), [dockBackdrop]);
   const { tab: requestedTab, room: invitedRoom } = useLocalSearchParams<{ tab?: string; room?: string }>();
   const tab = tabs.find((name) => name === requestedTab) ?? 'Browser';
+  const tabIndex = tabs.indexOf(tab);
+  const tabPosition = useRef(new Animated.Value(tabIndex)).current;
   const account = usePartyAccount();
   const [roomId, setRoomId] = useState<string>();
   const [draft, setDraft] = useState('');
@@ -38,6 +43,7 @@ function WatchParty() {
   const [requestedLandscape, setRequestedLandscape] = useState<boolean>();
   const changingOrientation = useRef(false);
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
@@ -47,7 +53,23 @@ function WatchParty() {
   const expanded = inPlayback && landscape;
   const chatVisible = inPlayback && (!expanded || chatOpen);
   const typingInChat = chatVisible && keyboardVisible;
+  const showDock = !expanded && !keyboardVisible;
+  const dockInset = showDock ? dockClearance : 0;
+  const landscapeChatWidth = Math.max(220, width * 0.35);
+  const dockWidth = Math.max(0, Math.min(320, width - insets.left - insets.right - 64));
+  const tabWidth = (dockWidth - 12) / tabs.length;
   const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
+
+  useEffect(() => {
+    const animation = Animated.timing(tabPosition, {
+      toValue: tabIndex,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [tabIndex, tabPosition]);
 
   useEffect(() => {
     if (typeof invitedRoom !== 'string' || !roomCodePattern.test(invitedRoom)) return;
@@ -225,201 +247,215 @@ function WatchParty() {
     <SafeAreaView style={styles.screen} edges={expanded ? [] : typingInChat ? ['top', 'left', 'right'] : undefined}>
       <Stack.Screen options={{ navigationBarHidden: expanded }} />
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} hidden={expanded} />
-      {tab === 'Profile' && (
-        <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
-      )}
+      <BlurTargetView ref={setDockBackdrop} style={styles.content}>
+        {tab === 'Profile' && (
+          <PartyProfile account={account} roomId={roomId} bottomInset={dockInset} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
+        )}
 
-      <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
-        <WebView<unknown>
-          ref={browserView}
-          source={{ uri: SITE }}
-          originWhitelist={['https://*']}
-          sharedCookiesEnabled
-          injectedJavaScript={browserPlaybackScript}
-          onNavigationStateChange={({ canGoBack }) => { browserCanGoBack.current = canGoBack; }}
-          onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
-            if (!isTopFrame || !playUrlPattern.test(url)) return true;
-            openPlaybackPage(url);
-            return false;
-          }}
-          onMessage={({ nativeEvent }) => {
-            if (siteUrlPattern.test(nativeEvent.url)) openPlaybackPage(nativeEvent.data);
-          }}
-          renderError={(_domain, code, description) => renderPageError(code, description, () => browserView.current?.reload())}
-        />
-      </View>
-
-      <KeyboardAvoidingView
-        behavior="padding"
-        enabled={chatVisible}
-        style={[styles.content, expanded && styles.horizontal, !party && styles.hidden]}
-      >
-        {party && !partyUrl && <PartyLobby
-          token={account.session?.token}
-          roomId={roomId}
-          presence={presence}
-          connected={connected}
-          error={roomError}
-          onJoin={switchRoom}
-          onLeave={confirmLeaveRoom}
-          onBrowse={() => setTab('Browser')}
-          onProfile={() => setTab('Profile')}
-        />}
-        {partyUrl && <View style={[styles.video, inPlayback && !expanded && { flex: 0, flexShrink: 1, height: width * 9 / 16 }]}>
-          {partyUrl && <WebView<unknown>
-            ref={partyView}
-            key={`${partyUrl}:${sourceVersion}`}
-            source={{ uri: partyUrl }}
+        <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
+          <WebView<unknown>
+            ref={browserView}
+            source={{ uri: SITE }}
             originWhitelist={['https://*']}
             sharedCookiesEnabled
-            allowsFullscreenVideo
-            injectedJavaScript={pageScript}
-            mediaPlaybackRequiresUserAction={false}
-            onLoadStart={() => {
-              setPlayerReady(false);
-              setLoadFailed(false);
-              setLoadingPage(true);
+            injectedJavaScript={browserPlaybackScript}
+            onNavigationStateChange={({ canGoBack }) => { browserCanGoBack.current = canGoBack; }}
+            onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
+              if (!isTopFrame || !playUrlPattern.test(url)) return true;
+              openPlaybackPage(url);
+              return false;
             }}
-            onLoadEnd={() => setLoadingPage(false)}
-            onError={({ nativeEvent: { code, description, url } }) => {
-              setLoadFailed(true);
-              console.warn('WebView load failed', { code, description, url });
-            }}
-            renderError={(_domain, code, description) => renderPageError(code, description, () => partyView.current?.reload())}
             onMessage={({ nativeEvent }) => {
-              if (!siteUrlPattern.test(nativeEvent.url)) return;
-              if (nativeEvent.data.startsWith('party-playback:') && inPlayback) {
-                try {
-                  const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));
-                  if (['PLAY', 'PAUSE', 'SEEK', 'HEARTBEAT'].includes(event?.type) &&
-                    Number.isFinite(event.currentTime) && event.currentTime >= 0 &&
-                    typeof event.isPlaying === 'boolean' && typeof event.episodeUrl === 'string') {
-                    sendPlayback(event);
-                  }
-                } catch (error) {
-                  console.warn('Invalid player event', error);
-                }
-              }
-              if (nativeEvent.data.startsWith('party-preview-ended:')) dismissPreview(nativeEvent.data.slice('party-preview-ended:'.length));
-              if (nativeEvent.data === 'party-player-ready') setPlayerReady(true);
-              if (nativeEvent.data === 'party-player-missing') setPlayerReady(false);
-              if (nativeEvent.data === 'party-toggle-chat' && expanded) setChatOpen((open) => !open);
-              if (nativeEvent.data === 'party-expand') void changeOrientation(true);
-              if (nativeEvent.data === 'party-collapse') void changeOrientation(false);
+              if (siteUrlPattern.test(nativeEvent.url)) openPlaybackPage(nativeEvent.data);
             }}
-          />}
-          {!playerReady && !loadFailed && (
-            <View style={styles.error}>
-              <Text style={styles.heading}>{loadingPage ? 'Đang mở trình phát…' : partyUrl ? 'Chưa tìm thấy trình phát' : 'Chưa chọn phim'}</Text>
-              {!loadingPage && <Text style={styles.hint}>Dùng nút Quay lại của Android để chọn phim trong Browser.</Text>}
-            </View>
-          )}
-        </View>}
+            renderError={(_domain, code, description) => renderPageError(code, description, () => browserView.current?.reload())}
+          />
+        </View>
 
-        {chatVisible && (
-          <View style={[styles.chat, expanded && { flex: 0, width: Math.max(220, width * 0.35) }, typingInChat && styles.chatTyping]}>
-            {!expanded && !typingInChat && (
-              <View style={styles.chatHeader}>
-                <View style={styles.chatHeadingGroup}>
-                  <View style={styles.chatRoomDetails}>
-                    {!!presence?.name && <Text numberOfLines={1} style={styles.chatTitle}>{presence.name}</Text>}
-                    <View style={styles.chatStatusRow}>
-                      <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : roomError ? styles.chatStatusOffline : styles.chatStatusConnecting]} />
-                      <Text style={styles.chatStatusText}>{presence ? `${presence.memberCount} người đang kết nối` : connected ? 'Đã kết nối' : roomError ? 'Mất kết nối' : 'Đang kết nối'}</Text>
-                    </View>
-                  </View>
-                </View>
-                {!!roomId && (
-                  <>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ mã phòng" style={styles.chatAction} onPress={() => { void shareRoom(roomId); }}>
-                      <Feather name="share-2" size={17} color={colors.accent} />
-                    </Pressable>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Thoát phòng" style={styles.chatAction} onPress={confirmLeaveRoom}>
-                      <Feather name="log-out" size={17} color={colors.muted} />
-                    </Pressable>
-                  </>
-                )}
+          <KeyboardAvoidingView
+            behavior="padding"
+            enabled={chatVisible}
+            style={[styles.content, expanded && styles.horizontal, !party && styles.hidden]}
+        >
+          {party && !partyUrl && <PartyLobby
+            token={account.session?.token}
+            roomId={roomId}
+            presence={presence}
+            bottomInset={dockInset}
+            connected={connected}
+            error={roomError}
+            onJoin={switchRoom}
+            onLeave={confirmLeaveRoom}
+            onBrowse={() => setTab('Browser')}
+            onProfile={() => setTab('Profile')}
+          />}
+          {partyUrl && <View style={[styles.video, inPlayback && !expanded && { flex: 0, flexShrink: 1, height: width * 9 / 16 }]}>
+            {partyUrl && <WebView<unknown>
+              ref={partyView}
+              key={`${partyUrl}:${sourceVersion}`}
+              source={{ uri: partyUrl }}
+              originWhitelist={['https://*']}
+              sharedCookiesEnabled
+              allowsFullscreenVideo
+              injectedJavaScript={pageScript}
+              mediaPlaybackRequiresUserAction={false}
+              onLoadStart={() => {
+                setPlayerReady(false);
+                setLoadFailed(false);
+                setLoadingPage(true);
+              }}
+              onLoadEnd={() => setLoadingPage(false)}
+              onError={({ nativeEvent: { code, description, url } }) => {
+                setLoadFailed(true);
+                console.warn('WebView load failed', { code, description, url });
+              }}
+              renderError={(_domain, code, description) => renderPageError(code, description, () => partyView.current?.reload())}
+              onMessage={({ nativeEvent }) => {
+                if (!siteUrlPattern.test(nativeEvent.url)) return;
+                if (nativeEvent.data.startsWith('party-playback:') && inPlayback) {
+                  try {
+                    const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));
+                    if (['PLAY', 'PAUSE', 'SEEK', 'HEARTBEAT'].includes(event?.type) &&
+                      Number.isFinite(event.currentTime) && event.currentTime >= 0 &&
+                      typeof event.isPlaying === 'boolean' && typeof event.episodeUrl === 'string') {
+                      sendPlayback(event);
+                    }
+                  } catch (error) {
+                    console.warn('Invalid player event', error);
+                  }
+                }
+                if (nativeEvent.data.startsWith('party-preview-ended:')) dismissPreview(nativeEvent.data.slice('party-preview-ended:'.length));
+                if (nativeEvent.data === 'party-player-ready') setPlayerReady(true);
+                if (nativeEvent.data === 'party-player-missing') setPlayerReady(false);
+                if (nativeEvent.data === 'party-toggle-chat' && expanded) setChatOpen((open) => !open);
+                if (nativeEvent.data === 'party-expand') void changeOrientation(true);
+                if (nativeEvent.data === 'party-collapse') void changeOrientation(false);
+              }}
+            />}
+            {!playerReady && !loadFailed && (
+              <View style={styles.error}>
+                <Text style={styles.heading}>{loadingPage ? 'Đang mở trình phát…' : partyUrl ? 'Chưa tìm thấy trình phát' : 'Chưa chọn phim'}</Text>
+                {!loadingPage && <Text style={styles.hint}>Dùng nút Quay lại của Android để chọn phim trong Browser.</Text>}
               </View>
             )}
-            {!connected && (
-              <Text style={styles.chatConnectionHint}>{roomError || 'Đang kết nối lại với phòng…'}</Text>
-            )}
-            <ScrollView
-              ref={chatList}
-              keyboardShouldPersistTaps="handled"
-              style={styles.messages}
-              contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
-              onContentSizeChange={() => chatList.current?.scrollToEnd({ animated: false })}
-            >
-              {!messages.length ? (
-                <View style={styles.chatEmpty}>
-                  <View style={styles.chatEmptyIcon}><Feather name="message-square" size={20} color={colors.accent} /></View>
-                  <Text style={styles.chatEmptyTitle}>Bắt đầu cuộc trò chuyện</Text>
-                  <Text style={styles.chatEmptyHint}>Tin nhắn và hoạt động xem phim sẽ hiện ở đây.</Text>
-                </View>
-              ) : messages.map((message) => {
-                const activity = message.kind === 'activity';
-                const ownMessage = !activity && message.accountId === account.session?.account.id;
-                const time = new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                if (activity) {
-                  return (
-                    <View key={message.id} style={styles.activityMessage}>
-                      <Feather name="activity" size={13} color={colors.accent} />
-                      <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
-                      <Text style={styles.activityTime}>{time}</Text>
-                    </View>
-                  );
-                }
-                return (
-                  <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
-                    <View style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
-                      {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
-                      <Text style={styles.chatMessageText}>{message.content}</Text>
-                      <Text style={styles.chatMessageTime}>{time}</Text>
+          </View>}
+
+          {chatVisible && (
+            <View style={[
+              styles.chat,
+              expanded && { flex: 0, width: landscapeChatWidth },
+              typingInChat && styles.chatTyping,
+              !!dockInset && { paddingBottom: dockInset },
+            ]}>
+              {!expanded && !typingInChat && (
+                <View style={styles.chatHeader}>
+                  <View style={styles.chatHeadingGroup}>
+                    <View style={styles.chatRoomDetails}>
+                      {!!presence?.name && <Text numberOfLines={1} style={styles.chatTitle}>{presence.name}</Text>}
+                      <View style={styles.chatStatusRow}>
+                        <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : roomError ? styles.chatStatusOffline : styles.chatStatusConnecting]} />
+                        <Text style={styles.chatStatusText}>{presence ? `${presence.memberCount} người đang kết nối` : connected ? 'Đã kết nối' : roomError ? 'Mất kết nối' : 'Đang kết nối'}</Text>
+                      </View>
                     </View>
                   </View>
-                );
-              })}
-            </ScrollView>
-            <View style={styles.composer}>
-              <TextInput
-                keyboardAppearance={mode}
-                accessibilityLabel="Tin nhắn"
-                value={draft}
-                onChangeText={setDraft}
-                placeholder={connected ? 'Nhập tin nhắn…' : 'Đang chờ kết nối…'}
-                placeholderTextColor={colors.muted}
-                editable={connected}
-                maxLength={1000}
-                disableFullscreenUI
-                submitBehavior="submit"
-                onSubmitEditing={sendDraft}
-                style={styles.composerInput}
-              />
-              <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" style={styles.chatSend}
-                disabled={!connected || !draft.trim()} onPress={sendDraft}>
-                <Feather name="arrow-right" size={18} color={connected && draft.trim() ? colors.accent : colors.muted} />
-              </Pressable>
+                  {!!roomId && (
+                    <>
+                      <Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ mã phòng" style={styles.chatAction} onPress={() => { void shareRoom(roomId); }}>
+                        <Feather name="share-2" size={17} color={colors.accent} />
+                      </Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel="Thoát phòng" style={styles.chatAction} onPress={confirmLeaveRoom}>
+                        <Feather name="log-out" size={17} color={colors.muted} />
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              )}
+              {!connected && (
+                <Text style={styles.chatConnectionHint}>{roomError || 'Đang kết nối lại với phòng…'}</Text>
+              )}
+              <ScrollView
+                ref={chatList}
+                keyboardShouldPersistTaps="handled"
+                style={styles.messages}
+                contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
+                onContentSizeChange={() => chatList.current?.scrollToEnd({ animated: false })}
+              >
+                {!messages.length ? (
+                  <View style={styles.chatEmpty}>
+                    <View style={styles.chatEmptyIcon}><Feather name="message-square" size={20} color={colors.accent} /></View>
+                    <Text style={styles.chatEmptyTitle}>Bắt đầu cuộc trò chuyện</Text>
+                    <Text style={styles.chatEmptyHint}>Tin nhắn và hoạt động xem phim sẽ hiện ở đây.</Text>
+                  </View>
+                ) : messages.map((message) => {
+                  const activity = message.kind === 'activity';
+                  const ownMessage = !activity && message.accountId === account.session?.account.id;
+                  const time = new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                  if (activity) {
+                    return (
+                      <View key={message.id} style={styles.activityMessage}>
+                        <Feather name="activity" size={13} color={colors.accent} />
+                        <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
+                        <Text style={styles.activityTime}>{time}</Text>
+                      </View>
+                    );
+                  }
+                  return (
+                    <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
+                      <View style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther]}>
+                        {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
+                        <Text style={styles.chatMessageText}>{message.content}</Text>
+                        <Text style={styles.chatMessageTime}>{time}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+              <View style={styles.composer}>
+                <TextInput
+                  keyboardAppearance={mode}
+                  accessibilityLabel="Tin nhắn"
+                  value={draft}
+                  onChangeText={setDraft}
+                  placeholder={connected ? 'Nhập tin nhắn…' : 'Đang chờ kết nối…'}
+                  placeholderTextColor={colors.muted}
+                  editable={connected}
+                  maxLength={1000}
+                  disableFullscreenUI
+                  submitBehavior="submit"
+                  onSubmitEditing={sendDraft}
+                  style={styles.composerInput}
+                />
+                <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" style={styles.chatSend}
+                  disabled={!connected || !draft.trim()} onPress={sendDraft}>
+                  <Feather name="arrow-right" size={18} color={connected && draft.trim() ? colors.accent : colors.muted} />
+                </Pressable>
+              </View>
             </View>
-          </View>
-        )}
-      </KeyboardAvoidingView>
+          )}
+          </KeyboardAvoidingView>
+      </BlurTargetView>
 
-      {!expanded && !keyboardVisible && (
-        <View style={styles.tabs}>
-          <BlurView intensity={55} tint={mode} blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />
-          {tabs.map((name) => (
-            <Pressable
-              key={name}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: name === tab }}
-              style={[styles.tab, name === tab && styles.selected]}
-              onPress={() => setTab(name)}
-            >
-              <Feather name={tabIcons[name]} size={19} color={name === tab ? colors.accent : colors.muted} />
-              <Text style={[styles.label, name === tab && styles.selectedLabel]}>{name}</Text>
-            </Pressable>
-          ))}
+      {showDock && (
+        <View style={[styles.dock, { bottom: insets.bottom + 4, width: dockWidth }]}>
+          <View style={styles.tabs}>
+            {dockBackdrop && <BlurView blurTarget={blurTarget} intensity={36} tint={mode} blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />}
+            <Animated.View pointerEvents="none" style={[
+              styles.tabIndicator,
+              { width: tabWidth, transform: [{ translateX: Animated.multiply(tabPosition, tabWidth) }] },
+            ]} />
+            {tabs.map((name) => (
+              <Pressable
+                key={name}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: name === tab }}
+                style={styles.tab}
+                onPress={() => setTab(name)}
+              >
+                <Feather name={tabIcons[name]} size={17} color={name === tab ? colors.text : colors.muted} />
+                <Text style={[styles.label, name === tab && styles.selectedLabel]}>{name}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       )}
     </SafeAreaView>
@@ -480,13 +516,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   activityTime: { color: colors.muted, fontSize: 8 },
   composer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
   composerInput: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 9 },
-  tabs: {
-    flexDirection: 'row', marginHorizontal: 14, marginBottom: 8, padding: 5, gap: 5,
-    borderWidth: 1, borderColor: colors.border, borderRadius: 20,
-    overflow: 'hidden', backgroundColor: colors.tabSurface,
+  dock: {
+    position: 'absolute', alignSelf: 'center',
+    borderRadius: 999, backgroundColor: colors.tabSurface, elevation: 8,
+    shadowColor: '#000', shadowOpacity: 0.23, shadowRadius: 14, shadowOffset: { width: 0, height: 6 },
   },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8, borderRadius: 15 },
-  selected: { backgroundColor: colors.selected },
+  tabs: {
+    flexDirection: 'row', padding: 5,
+    borderWidth: 1, borderColor: colors.border, borderRadius: 999,
+    overflow: 'hidden',
+  },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 8, borderRadius: 999 },
+  tabIndicator: { position: 'absolute', left: 5, top: 5, bottom: 5, borderRadius: 999, backgroundColor: colors.selected },
   label: { color: colors.muted, fontSize: 11, fontWeight: '600' },
   selectedLabel: { color: colors.accent },
 });

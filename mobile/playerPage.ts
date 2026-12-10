@@ -9,7 +9,7 @@ export const browserPlaybackScript = `
     if (!${siteUrlPattern}.test(location.href) || window.watchPartyBrowserListening) return;
     window.watchPartyBrowserListening = true;
     const style = document.createElement('style');
-    style.textContent = 'header a.logo, aside .logo, nav a.logo, footer { display: none !important; }';
+    style.textContent = 'header a.logo, aside .logo, nav a.logo, footer { display: none !important; } body { padding-bottom: 76px !important; }';
     document.head.append(style);
     document.addEventListener('click', (event) => {
       const link = event.target.closest?.('a[href]');

@@ -95,8 +95,9 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   );
 }
 
-export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBack }: {
+export function PartyProfile({ account, roomId, bottomInset, onLogout, onLeave, onJoin, onBack }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id: string) => void;
+  bottomInset: number;
   onBack: () => void;
 }) {
   const { colors, mode } = useTheme();
@@ -219,7 +220,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
                 </View>
                 <View style={styles.countBadge}><Text style={styles.countText}>{selected.events.length}</Text></View>
               </View>
-              <ScrollView style={styles.profileList} contentContainerStyle={styles.profileListContent}>
+              <ScrollView style={styles.profileList} contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}>
                 {!selected.events.length ? (
                   <View style={styles.emptyCard}>
                     <Feather name="message-circle" size={22} color={colors.muted} />
@@ -247,7 +248,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
                 </View>
                 <View style={styles.countBadge}><Text style={styles.countText}>{rooms.length}</Text></View>
               </View>
-              <ScrollView style={styles.profileList} contentContainerStyle={styles.profileListContent}>
+              <ScrollView style={styles.profileList} contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}>
                 {loadingRooms ? (
                   <View style={styles.emptyCard}><Feather name="loader" size={18} color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
                 ) : !rooms.length ? (
@@ -290,7 +291,7 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
           )}
         </>
       ) : (
-        <ScrollView style={styles.profileList} keyboardShouldPersistTaps="handled">
+        <ScrollView style={styles.profileList} contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
           <View style={styles.authCard}>
             <View style={styles.authHeader}>
               <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
@@ -335,13 +336,14 @@ export function PartyProfile({ account, roomId, onLogout, onLeave, onJoin, onBac
           </View>
         </ScrollView>
       )}
-      {(error || account.error) && <View style={styles.errorNotice}><Feather name="alert-circle" size={16} color={colors.danger} /><Text style={styles.errorText}>{error || account.error}</Text></View>}
+      {(error || account.error) && <View style={[styles.errorNotice, { marginBottom: bottomInset }]}><Feather name="alert-circle" size={16} color={colors.danger} /><Text style={styles.errorText}>{error || account.error}</Text></View>}
     </View>
   );
 }
 
-export function PartyLobby({ token, roomId, presence, connected, error, onJoin, onLeave, onBrowse, onProfile }: {
+export function PartyLobby({ token, roomId, presence, bottomInset, connected, error, onJoin, onLeave, onBrowse, onProfile }: {
   presence?: RoomPresence;
+  bottomInset: number;
   token?: string; roomId?: string; connected: boolean; error: string; onJoin: (id: string) => void;
   onLeave: () => void; onBrowse: () => void; onProfile: () => void;
 }) {
@@ -363,7 +365,7 @@ export function PartyLobby({ token, roomId, presence, connected, error, onJoin, 
     finally { setBusy(false); }
   }
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.partyContent} keyboardShouldPersistTaps="handled">
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.partyContent, { paddingBottom: bottomInset + 16 }]} keyboardShouldPersistTaps="handled">
       <View style={styles.partyHeader}>
         <View style={styles.partyHeaderIcon}><Feather name="film" size={23} color={colors.accent} /></View>
         <View style={styles.partyHeaderCopy}>
@@ -472,7 +474,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   partyContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 16 },
   profileContent: { paddingHorizontal: 16, paddingTop: 22, gap: 18 },
   profileList: { flex: 1, minHeight: 0 },
-  profileListContent: { gap: 12, paddingBottom: 24 },
+  profileListContent: { gap: 12 },
   muted: { color: colors.muted },
   partyHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 2, paddingBottom: 2 },
   partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border },
