@@ -11,7 +11,7 @@ import { WebView } from 'react-native-webview';
 import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlPattern } from './playerPage';
 import { colors } from './theme';
 import { usePartyChat } from './usePartyChat';
-import { PartyLobby, PartyProfile, usePartyAccount } from './PartyAccount';
+import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAccount';
 
 const tabs = ['Profile', 'Browser', 'Party'] as const;
 type Tab = (typeof tabs)[number];
@@ -166,6 +166,12 @@ function WatchParty() {
     if (id) setTab('Party');
   }
 
+  function sendDraft() {
+    if (!send(draft)) return;
+    setDraft('');
+    chatList.current?.scrollToEnd({ animated: true });
+  }
+
   function confirmLeaveRoom() {
     if (!roomId) return;
     Alert.alert('Thoát phòng?', 'Bạn sẽ rời phiên xem chung hiện tại.', [
@@ -281,19 +287,28 @@ function WatchParty() {
         </View>}
 
         {chatVisible && (
-          <View style={[styles.chat, expanded && { flex: 0, width: Math.max(200, width * 0.3) }, typingInChat && styles.chatTyping]}>
-            {!typingInChat && (
+          <View style={[styles.chat, expanded && { flex: 0, width: Math.max(220, width * 0.35) }, typingInChat && styles.chatTyping]}>
+            {!expanded && !typingInChat && (
               <View style={styles.chatHeader}>
                 <View style={styles.chatHeadingGroup}>
-                  <View style={styles.chatHeaderIcon}><Feather name="message-circle" size={17} color={colors.accent} /></View>
-                  <View>
-                    <Text style={styles.chatTitle}>Trò chuyện</Text>
+                  <View style={styles.chatRoomDetails}>
+                    {!!presence?.name && <Text numberOfLines={1} style={styles.chatTitle}>{presence.name}</Text>}
                     <View style={styles.chatStatusRow}>
                       <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : roomError ? styles.chatStatusOffline : styles.chatStatusConnecting]} />
-                      <Text style={styles.chatStatusText}>{connected ? 'Đã kết nối' : roomError ? 'Mất kết nối' : 'Đang kết nối'}</Text>
+                      <Text style={styles.chatStatusText}>{presence ? `${presence.memberCount} người đang kết nối` : connected ? 'Đã kết nối' : roomError ? 'Mất kết nối' : 'Đang kết nối'}</Text>
                     </View>
                   </View>
                 </View>
+                {!!roomId && (
+                  <>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ mã phòng" style={styles.chatAction} onPress={() => { void shareRoom(roomId); }}>
+                      <Feather name="share-2" size={17} color={colors.accent} />
+                    </Pressable>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Thoát phòng" style={styles.chatAction} onPress={confirmLeaveRoom}>
+                      <Feather name="log-out" size={17} color={colors.muted} />
+                    </Pressable>
+                  </>
+                )}
               </View>
             )}
             {!connected && (
@@ -301,6 +316,7 @@ function WatchParty() {
             )}
             <ScrollView
               ref={chatList}
+              keyboardShouldPersistTaps="handled"
               style={styles.messages}
               contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
               onContentSizeChange={() => chatList.current?.scrollToEnd({ animated: false })}
@@ -336,7 +352,6 @@ function WatchParty() {
               })}
             </ScrollView>
             <View style={styles.composer}>
-              <Feather name="edit-3" size={16} color={colors.muted} />
               <TextInput
                 accessibilityLabel="Tin nhắn"
                 value={draft}
@@ -347,9 +362,13 @@ function WatchParty() {
                 maxLength={1000}
                 disableFullscreenUI
                 submitBehavior="submit"
-                onSubmitEditing={() => { if (send(draft)) setDraft(''); }}
+                onSubmitEditing={sendDraft}
                 style={styles.composerInput}
               />
+              <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" style={styles.chatSend}
+                disabled={!connected || !draft.trim()} onPress={sendDraft}>
+                <Feather name="arrow-right" size={18} color={connected && draft.trim() ? colors.accent : colors.muted} />
+              </Pressable>
             </View>
           </View>
         )}
@@ -392,9 +411,11 @@ const styles = StyleSheet.create({
   video: { flex: 1, backgroundColor: '#000' },
   chat: { flex: 1, padding: 12, backgroundColor: colors.panel },
   chatTyping: { minHeight: 58, paddingVertical: 6 },
-  chatHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
-  chatHeadingGroup: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  chatHeaderIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(174,186,255,0.13)' },
+  chatHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4, marginBottom: 4 },
+  chatHeadingGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
+  chatRoomDetails: { flex: 1, minWidth: 0 },
+  chatAction: { minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
+  chatSend: { minWidth: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   chatTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   chatStatusDot: { width: 6, height: 6, borderRadius: 3 },
