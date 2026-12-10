@@ -3,7 +3,7 @@ import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation';
 import { Accelerometer } from 'expo-sensors';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -193,8 +193,9 @@ function WatchParty() {
   }
 
   return (
-    <SafeAreaView style={styles.screen} edges={typingInChat ? ['top', 'left', 'right'] : undefined}>
-      <StatusBar style="light" />
+    <SafeAreaView style={styles.screen} edges={expanded ? [] : typingInChat ? ['top', 'left', 'right'] : undefined}>
+      <Stack.Screen options={{ navigationBarHidden: expanded }} />
+      <StatusBar style="light" hidden={expanded} />
       {tab === 'Profile' && (
         <PartyProfile account={account} roomId={roomId} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} />
       )}
