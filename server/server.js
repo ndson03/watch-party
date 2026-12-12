@@ -203,8 +203,10 @@ io.on('connection', (socket) => {
       room.members.set(socket.id, socket.data.account.id);
       const joined = await db.query('INSERT INTO room_members (room_id,account_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
         [roomId, socket.data.account.id]);
-      if (joined.rowCount) await saveEvent(socket, room, 'activity', 'đã tham gia phòng');
-      else await db.query('UPDATE room_members SET last_joined_at = now() WHERE room_id = $1 AND account_id = $2', [roomId, socket.data.account.id]);
+      if (!joined.rowCount) {
+        await db.query('UPDATE room_members SET last_joined_at = now() WHERE room_id = $1 AND account_id = $2', [roomId, socket.data.account.id]);
+      }
+      await saveEvent(socket, room, 'activity', 'đã tham gia phòng');
       if (!socket.connected) return;
       await socket.join(roomId);
       socket.emit('ROOM_HISTORY', await history(roomId));
