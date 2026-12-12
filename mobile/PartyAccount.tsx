@@ -280,7 +280,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                   <Text style={styles.sectionSubtitle}>Ngày tạo · {new Date(selected.room.createdAt).toLocaleDateString('vi-VN')}</Text>
                 </View>
               </View>
-              <ScrollView style={styles.profileList} contentContainerStyle={[styles.historyMessages, { paddingBottom: bottomInset + 12 }]}>
+              <ScrollView style={styles.profileList} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.historyMessages, { paddingBottom: bottomInset + 12 }]}>
                 {selected.loading ? (
                   <View style={styles.historyLoading}><ActivityIndicator size="large" color={colors.accent} /></View>
                 ) : error ? null : !selected.events.length ? (
@@ -381,7 +381,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                 </View>
                 <View style={styles.countBadge}><Text style={styles.countText}>{rooms.length}</Text></View>
               </View>
-              <ScrollView style={styles.profileList} contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}>
+              <ScrollView style={styles.profileList} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}>
                 {loadingRooms ? (
                   <View style={styles.emptyCard}><ActivityIndicator size="small" color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
                 ) : !rooms.length ? (
@@ -433,7 +433,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
           )}
         </>
       ) : (
-        <ScrollView {...scrollProps} style={styles.profileList} contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
+        <ScrollView {...scrollProps} style={styles.profileList} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
           <View style={styles.authCard}>
             <View style={styles.authHeader}>
               <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
@@ -508,7 +508,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
     finally { setBusy(false); }
   }
   return (
-    <ScrollView {...scrollProps} style={styles.screen} contentContainerStyle={[styles.partyContent, { paddingBottom: bottomInset + 16 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView {...scrollProps} style={styles.screen} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.partyContent, { paddingBottom: bottomInset + 16 }]} keyboardShouldPersistTaps="handled">
       <View style={styles.partyHeader}>
         <View style={styles.partyHeaderIcon}><Feather name="film" size={23} color={colors.accent} /></View>
         <View style={styles.partyHeaderCopy}>
