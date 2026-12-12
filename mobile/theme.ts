@@ -4,18 +4,18 @@ import { Platform } from 'react-native';
 
 export const palettes = {
   light: {
-    screen: '#f5f5f5', panel: '#ffffff', surface: '#eaeaea', selected: '#d6d6d6',
-    accent: '#101010', accentSurface: '#e7e7e7', onAccent: '#ffffff',
-    text: '#101010', muted: '#454545', border: '#bcbcbc',
+    screen: '#f5f5f5', panel: '#ffffff', popup: '#eeeeee', surface: '#e0e0e0', selected: '#cccccc',
+    accent: '#202020', accentSurface: '#e7e7e7', onAccent: '#ffffff',
+    text: '#171717', muted: '#626262', border: '#c7c7c7',
     success: '#146c43', successSurface: '#e2f6eb', warning: '#865300', warningSurface: '#fff1ce',
     danger: '#a51f32', dangerSurface: '#ffeaed', unread: '#b91c2c',
     info: '#1755a6', infoSurface: '#e7f1ff',
     tabSurface: 'rgba(255,255,255,0.8)',
   },
   dark: {
-    screen: '#000000', panel: '#090909', surface: '#141414', selected: '#282828',
-    accent: '#ffffff', accentSurface: '#181818', onAccent: '#111111',
-    text: '#ffffff', muted: '#cccccc', border: '#444444',
+    screen: '#080808', panel: '#121212', popup: '#1d1d1d', surface: '#2a2a2a', selected: '#404040',
+    accent: '#f2f2f2', accentSurface: '#303030', onAccent: '#111111',
+    text: '#f4f4f4', muted: '#b2b2b2', border: '#454545',
     success: '#86efac', successSurface: '#183225', warning: '#fbbf24', warningSurface: '#382c12',
     danger: '#fca5a5', dangerSurface: '#401f26', unread: '#b91c2c',
     info: '#93c5fd', infoSurface: '#162c49',

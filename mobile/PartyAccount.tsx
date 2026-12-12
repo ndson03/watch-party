@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, BackHandler, Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
+import { isEmojiOnlyMessage } from './chatUtils';
 import { useTheme, type ThemeColors } from './theme';
 
 export function shareRoom(id: string) {
@@ -161,13 +162,14 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [error, setError] = useState('');
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
-  const [selected, setSelected] = useState<{ room: RoomSummary; events: RoomEvent[] }>();
+  const [selected, setSelected] = useState<{ room: RoomSummary; events: RoomEvent[]; loading: boolean }>();
+  const historyRequest = useRef(0);
   const [quickMessageDraft, setQuickMessageDraft] = useState('');
   const token = account.session?.token;
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (selected) setSelected(undefined);
+      if (selected) closeHistory();
       else if (!token && registering) {
         setRegistering(false);
         setError('');
@@ -211,13 +213,26 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   }
 
   async function showHistory(room: RoomSummary) {
+    const request = ++historyRequest.current;
     setError('');
+    setSelected({ room, events: [], loading: true });
     try {
       const events = await partyRequest<RoomEvent[]>(`/rooms/${room.id}/history`, token);
-      setSelected({ room, events: events.filter((event) => event.kind === 'chat') });
+      if (request === historyRequest.current) {
+        setSelected({ room, events: events.filter((event) => event.kind === 'chat'), loading: false });
+      }
     } catch (failure) {
-      setError((failure as Error).message);
+      if (request === historyRequest.current) {
+        setSelected((current) => current ? { ...current, loading: false } : current);
+        setError((failure as Error).message);
+      }
     }
+  }
+
+  function closeHistory() {
+    historyRequest.current += 1;
+    setSelected(undefined);
+    setError('');
   }
 
   return (
@@ -254,7 +269,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
 
           {selected ? (
             <View key={selected.room.id} style={styles.section}>
-              <Pressable accessibilityRole="button" onPress={() => setSelected(undefined)} style={styles.backAction}>
+              <Pressable accessibilityRole="button" onPress={closeHistory} style={styles.backAction}>
                 <Feather name="arrow-left" size={17} color={colors.accent} />
                 <Text style={styles.backText}>Tất cả phòng</Text>
               </Pressable>
@@ -264,29 +279,64 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                   <Text style={styles.sectionSubtitle}>Mã phòng · {selected.room.id}</Text>
                   <Text style={styles.sectionSubtitle}>Ngày tạo · {new Date(selected.room.createdAt).toLocaleDateString('vi-VN')}</Text>
                 </View>
-                <View style={styles.countBadge}><Text style={styles.countText}>{selected.events.length}</Text></View>
               </View>
-              <ScrollView style={styles.profileList} contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}>
-                {!selected.events.length ? (
+              <ScrollView style={styles.profileList} contentContainerStyle={[styles.historyMessages, { paddingBottom: bottomInset + 12 }]}>
+                {selected.loading ? (
+                  <View style={styles.historyLoading}><ActivityIndicator size="large" color={colors.accent} /></View>
+                ) : error ? null : !selected.events.length ? (
                   <View style={styles.emptyCard}>
                     <Feather name="message-circle" size={22} color={colors.muted} />
                     <Text style={styles.muted}>Phòng chưa có tin nhắn.</Text>
                   </View>
-                ) : selected.events.map((event) => {
+                ) : selected.events.map((event, index, events) => {
+                  const ownMessage = event.accountId === account.session?.account.id;
+                  const timestamp = new Date(event.createdAt);
+                  const previousEvent = index > 0 ? events[index - 1] : undefined;
+                  const nextEvent = index + 1 < events.length ? events[index + 1] : undefined;
+                  const previousTimestamp = previousEvent ? new Date(previousEvent.createdAt) : undefined;
+                  const nextTimestamp = nextEvent ? new Date(nextEvent.createdAt) : undefined;
+                  const sameSenderGroup = !!previousEvent && previousEvent.accountId === event.accountId &&
+                    timestamp.getTime() - previousTimestamp!.getTime() <= 2 * 60 * 1000;
+                  const nextSameSenderGroup = !!nextEvent && nextEvent.accountId === event.accountId &&
+                    nextTimestamp!.getTime() - timestamp.getTime() <= 2 * 60 * 1000;
+                  const showTime = !previousTimestamp || timestamp.getFullYear() !== previousTimestamp.getFullYear() ||
+                    timestamp.getMonth() !== previousTimestamp.getMonth() || timestamp.getDate() !== previousTimestamp.getDate() ||
+                    timestamp.getHours() !== previousTimestamp.getHours() || timestamp.getMinutes() !== previousTimestamp.getMinutes();
+                  const time = timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                   const gif = event.attachment?.type === 'gif' ? event.attachment : undefined;
                   const aspect = gif && gif.width > 0 && gif.height > 0 ? Math.max(0.5, Math.min(2.5, gif.width / gif.height)) : 1.5;
-                  const gifWidth = Math.min(240, 200 * aspect);
+                  const gifWidth = Math.min(160, 140 * aspect);
+                  const emojiMessage = !gif && isEmojiOnlyMessage(event.content);
+                  const groupedBubbleStyle = sameSenderGroup
+                    ? ownMessage
+                      ? nextSameSenderGroup ? styles.historyBubbleOwnMiddle : styles.historyBubbleOwnEnd
+                      : nextSameSenderGroup ? styles.historyBubbleOtherMiddle : styles.historyBubbleOtherEnd
+                    : nextSameSenderGroup
+                      ? ownMessage ? styles.historyBubbleOwnStart : styles.historyBubbleOtherStart
+                      : undefined;
                   return (
-                    <View key={event.id} style={styles.eventRow}>
-                      <View style={styles.eventIcon}>
-                        <Feather name={gif ? 'image' : 'message-circle'} size={15} color={colors.muted} />
-                      </View>
-                      <View style={styles.eventBody}>
-                        <Text style={styles.eventContent}><Text style={styles.eventSender}>{event.nickname} </Text>{gif ? '' : event.content}</Text>
-                        {gif && <Image source={{ uri: gif.url }} contentFit="contain" autoplay
-                          style={[styles.eventGif, { width: gifWidth, height: gifWidth / aspect }]}
-                          accessibilityLabel={gif.title || 'GIF'} />}
-                        <Text style={styles.eventTime}>{new Date(event.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</Text>
+                    <View key={event.id} style={[styles.historyMessageGroup, sameSenderGroup && !showTime && styles.historyMessageGroupContinued]}>
+                      {showTime && <Text style={styles.historyTimestamp}>{time}</Text>}
+                      <View style={[styles.historyMessageRow, ownMessage && styles.historyMessageRowOwn]}>
+                        <View style={[styles.historyMessageBody, ownMessage && styles.historyMessageBodyOwn]}>
+                          {!ownMessage && !sameSenderGroup && <Text style={styles.historySender}>{event.nickname}</Text>}
+                          {gif ? (
+                            <Image source={{ uri: gif.url }} contentFit="contain" autoplay
+                              style={[styles.historyGif, { width: gifWidth, height: gifWidth / aspect }]}
+                              accessibilityLabel={gif.title || 'GIF'} />
+                          ) : (
+                            <View style={[styles.historyBubble, ownMessage ? styles.historyBubbleOwn : styles.historyBubbleOther, groupedBubbleStyle, emojiMessage && styles.historyEmojiBubble]}>
+                              <Text style={[styles.historyMessageText, emojiMessage && styles.historyEmojiText]}>{event.content}</Text>
+                            </View>
+                          )}
+                          {!!event.reactions?.length && <View style={[styles.historyReactionRow, ownMessage && styles.historyReactionRowOwn]}>
+                            {event.reactions.map((reaction) => (
+                              <View key={reaction.emoji} style={[styles.historyReactionChip, reaction.accountIds.includes(account.session?.account.id ?? '') && styles.historyReactionSelected]}>
+                                <Text style={styles.historyReactionEmoji}>{reaction.emoji}</Text>
+                              </View>
+                            ))}
+                          </View>}
+                        </View>
                       </View>
                     </View>
                   );
@@ -568,6 +618,34 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   profileContent: { paddingHorizontal: 16, paddingTop: 22, gap: 18 },
   profileList: { flex: 1, minHeight: 0 },
   profileListContent: { gap: 12 },
+  historyMessages: { flexGrow: 1, gap: 6, paddingTop: 4 },
+  historyLoading: { flex: 1, minHeight: 180, alignItems: 'center', justifyContent: 'center' },
+  historyMessageGroup: { gap: 4 },
+  historyMessageGroupContinued: { marginTop: -5 },
+  historyTimestamp: { alignSelf: 'center', color: colors.muted, fontSize: 12, fontWeight: '600', marginVertical: 7 },
+  historyMessageRow: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'flex-end' },
+  historyMessageRowOwn: { justifyContent: 'flex-end' },
+  historyMessageBody: { flexShrink: 1, maxWidth: '86%', alignItems: 'flex-start', gap: 3 },
+  historyMessageBodyOwn: { alignItems: 'flex-end' },
+  historySender: { color: colors.muted, fontSize: 13, fontWeight: '500' },
+  historyBubble: { maxWidth: '100%', paddingHorizontal: 13, paddingTop: 10, paddingBottom: 8, borderRadius: 16 },
+  historyBubbleOther: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
+  historyBubbleOwn: { backgroundColor: colors.selected, borderBottomRightRadius: 5 },
+  historyBubbleOtherStart: { borderBottomLeftRadius: 6 },
+  historyBubbleOtherMiddle: { borderTopLeftRadius: 6, borderBottomLeftRadius: 6 },
+  historyBubbleOtherEnd: { borderTopLeftRadius: 6, borderBottomLeftRadius: 16 },
+  historyBubbleOwnStart: { borderBottomRightRadius: 6 },
+  historyBubbleOwnMiddle: { borderTopRightRadius: 6, borderBottomRightRadius: 6 },
+  historyBubbleOwnEnd: { borderTopRightRadius: 6, borderBottomRightRadius: 16 },
+  historyEmojiBubble: { padding: 0, backgroundColor: 'transparent', borderRadius: 0 },
+  historyMessageText: { color: colors.text, fontSize: 15, lineHeight: 21 },
+  historyEmojiText: { fontSize: 32, lineHeight: 40 },
+  historyGif: { maxWidth: '100%', borderRadius: 12, backgroundColor: colors.surface },
+  historyReactionRow: { minHeight: 24, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  historyReactionRowOwn: { justifyContent: 'flex-end' },
+  historyReactionChip: { minHeight: 24, minWidth: 28, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, borderRadius: 12, backgroundColor: colors.surface },
+  historyReactionSelected: { backgroundColor: colors.accentSurface },
+  historyReactionEmoji: { fontSize: 12 },
   quickSettingsCard: { padding: 14, gap: 11, borderRadius: 16, backgroundColor: colors.panel },
   quickSettingsHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   quickSettingsTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
@@ -659,13 +737,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   primaryActionText: { color: colors.onAccent, fontSize: 12, fontWeight: '700' },
   backAction: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, paddingVertical: 3 },
   backText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
-  eventRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 14, backgroundColor: colors.panel },
-  eventIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
-  eventBody: { flex: 1, gap: 5 },
-  eventContent: { color: colors.text, fontSize: 13, lineHeight: 19 },
-  eventGif: { maxWidth: '100%', borderRadius: 10, backgroundColor: colors.surface },
-  eventSender: { color: colors.accent, fontWeight: '700' },
-  eventTime: { color: colors.muted, fontSize: 10 },
   authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel },
   authIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface },
   authTitle: { color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 3 },

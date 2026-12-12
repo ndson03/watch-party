@@ -133,9 +133,9 @@ export const playerSkin = `
     border-radius: 99px;
     background: ${colors.selected};
   }
-  [data-watch-party-skin] .vjs-progress-holder .vjs-play-progress,
+  [data-watch-party-skin] .vjs-progress-holder .vjs-play-progress { background: #ef4444; }
   [data-watch-party-skin] .vjs-volume-level { background: ${colors.accent}; }
-  [data-watch-party-skin] .vjs-play-progress::before { color: ${colors.accent}; }
+  [data-watch-party-skin] .vjs-play-progress::before { color: #ef4444; }
   [data-watch-party-skin] .vjs-time-tooltip { font-size: 10px; padding: 2px 4px; }
   [data-watch-party-skin] .vjs-load-progress,
   [data-watch-party-skin] .vjs-load-progress div { background: rgba(255,255,255,.22); }
