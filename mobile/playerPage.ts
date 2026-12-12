@@ -40,7 +40,7 @@ export const phimFoeBrowserScript = `
 export function playerPageScript(playUrl: string | undefined, landscape: boolean, chatVisible: boolean, unread: number, previews: {
   id: string; content: string; expiresAt: number;
   attachment?: { type: string; previewUrl?: string; url?: string; title?: string; width?: number; height?: number } | null;
-}[] = []) {
+}[] = [], gifPickerVisible = false) {
   const source = playUrl && getPlaybackSource(playUrl);
   if (!source) return 'true;';
   const usesArtPlayer = source === vieFlix;
@@ -119,6 +119,10 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           }
           [data-watch-party-player][data-watch-party-vieflix] > .watch-party-previews { z-index: 11; }
           [data-watch-party-vieflix] .art-control-setting { display: none !important; }
+          [data-watch-party-gif-picker] :is(.art-control-fullscreen, .art-control-fullscreenWeb, .vjs-fullscreen-control),
+          [data-watch-party-gif-picker].art-control-fullscreen,
+          [data-watch-party-gif-picker].art-control-fullscreenWeb,
+          [data-watch-party-gif-picker].vjs-fullscreen-control { display: none !important; }
           [data-watch-party-vieflix] .art-progress-played { background-color: #ef4444 !important; }
           [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="enter"] > :is(.art-icon-fullscreenOn, .art-icon-fullscreenWebOn),
           [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="exit"] > :is(.art-icon-fullscreenOff, .art-icon-fullscreenWebOff) {
@@ -154,6 +158,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         let unreadBadge;
         let landscapeMode = false;
         let chatOpen = false;
+        let gifPickerOpen = false;
         let unreadCount = 0;
         let previews = [];
         const previewList = document.createElement('div');
@@ -421,6 +426,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           }
           if (video) trackPlayback(video);
           if (!target.hasAttribute('data-watch-party-skin')) target.setAttribute('data-watch-party-skin', '');
+          target.toggleAttribute('data-watch-party-gif-picker', gifPickerOpen);
           if (!usesArtPlayer) connectFullscreen(target);
           updateFullscreenButton(target);
           if (target === player) {
@@ -439,9 +445,10 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           window.ReactNativeWebView.postMessage('party-player-ready');
         }
 
-        window.watchPartySetPlayerOnly = (isLandscape, showChat, pendingMessages, incomingPreviews) => {
+        window.watchPartySetPlayerOnly = (isLandscape, showChat, pendingMessages, incomingPreviews, showGifPicker) => {
           landscapeMode = isLandscape;
           chatOpen = showChat;
+          gifPickerOpen = showGifPicker;
           unreadCount = pendingMessages;
           previews = incomingPreviews;
           if (!style.isConnected) document.head.append(style);
@@ -458,7 +465,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
       }
 
-      window.watchPartySetPlayerOnly(${landscape}, ${chatVisible}, ${unread}, ${JSON.stringify(previewData)});
+      window.watchPartySetPlayerOnly(${landscape}, ${chatVisible}, ${unread}, ${JSON.stringify(previewData)}, ${gifPickerVisible});
     })();
     true;
   `;

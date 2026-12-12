@@ -224,7 +224,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
     <View style={[styles.screen, styles.profileContent]}>
       {account.restoring ? (
         <View style={styles.loadingCard}>
-          <Feather name="loader" size={20} color={colors.accent} />
+          <ActivityIndicator size="small" color={colors.accent} />
           <Text style={styles.muted}>Đang khôi phục tài khoản…</Text>
         </View>
       ) : account.session ? (
@@ -335,7 +335,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
               </View>
               <ScrollView style={styles.profileList} contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}>
                 {loadingRooms ? (
-                  <View style={styles.emptyCard}><Feather name="loader" size={18} color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
+                  <View style={styles.emptyCard}><ActivityIndicator size="small" color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
                 ) : !rooms.length ? (
                   <View style={styles.emptyCard}>
                     <View style={styles.emptyIcon}><Feather name="users" size={22} color={colors.accent} /></View>
@@ -424,6 +424,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             </View>
             {passwordTooShort && <Text style={styles.passwordHint}>Mật khẩu cần ít nhất 6 ký tự.</Text>}
             <Pressable accessibilityRole="button" disabled={submitDisabled} onPress={() => void submit()} style={[styles.submitAction, submitDisabled && styles.submitDisabled]}>
+              {busy && <ActivityIndicator size="small" color={colors.onAccent} />}
               <Text style={styles.submitText}>{busy ? 'Đang xử lý…' : registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
               {!busy && <Feather name="arrow-right" size={17} color={colors.onAccent} />}
             </Pressable>
@@ -500,7 +501,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
           <Text style={styles.activeRoomHint}>Chia sẻ mã này để bạn bè vào cùng phòng. Phòng sẽ tự đóng sau khi mọi người rời đi 10 phút.</Text>
           <Button label="Chia sẻ mã phòng" icon="share-2" onPress={() => { void shareRoom(roomId); }} />
           <Button label="Chọn phim trong Browser" icon="search" variant="primary" onPress={onBrowse} disabled={!connected} />
-          {!connected && <Text style={styles.connectionHint}>{error || 'Đang kết nối lại với phòng…'}</Text>}
+          {!connected && !!error && <Text style={styles.connectionHint}>{error}</Text>}
           <Pressable accessibilityRole="button" onPress={onLeave} style={styles.leaveRoomAction}>
             <Feather name="log-out" size={15} color={colors.muted} />
             <Text style={styles.leaveRoomText}>Rời phòng</Text>
