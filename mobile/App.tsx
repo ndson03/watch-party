@@ -96,6 +96,7 @@ function WatchParty() {
   const { colors, mode } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const browserView = useRef<WebView<unknown>>(null);
+  const [browserHomeLoaded, setBrowserHomeLoaded] = useState(false);
   const partyView = useRef<WebView<unknown>>(null);
   const requestedPartyUrl = useRef<string | undefined>(undefined);
   const browserCanGoBack = useRef(false);
@@ -206,21 +207,12 @@ function WatchParty() {
   const chatPaneVisible = chatVisible || (expanded && landscapeChat === 'closing');
   const typingInChat = chatPaneVisible && keyboardVisible;
   const keepLandscapePlayerFrame = expanded && gifPickerVisible && gifSearchOpen && keyboardVisible && stableContentHeight.current > 0;
-  const showDock = !expanded && !keyboardVisible;
+  const showDock = !expanded && !keyboardVisible && (tab !== 'Browser' || browserHomeLoaded);
   const dockTint = Platform.OS === 'android'
     ? mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'
     : mode;
   const dockInset = showDock ? dockClearance : 0;
   const landscapeChatWidth = Math.max(220, width * 0.35);
-  const landscapeChatSwipeResponder = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_event, gesture) => expanded && !gifPickerVisible && !keyboardVisible &&
-      Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.25 &&
-      (chatOpen ? gesture.dx > 0 : gesture.dx < 0),
-    onPanResponderRelease: (_event, gesture) => {
-      if (chatOpen && (gesture.dx > 55 || gesture.vx > 0.65)) setLandscapeChat('closing');
-      else if (!chatOpen && (gesture.dx < -55 || gesture.vx < -0.65)) setLandscapeChat('open');
-    },
-  }), [chatOpen, expanded, gifPickerVisible, keyboardVisible]);
   const dockWidth = Math.max(0, Math.min(320, width - insets.left - insets.right - 64));
   const tabWidth = (dockWidth - 12) / tabs.length;
   const [gifResultsWidth, setGifResultsWidth] = useState(0);
@@ -647,7 +639,13 @@ function WatchParty() {
     );
   }
 
+  function reloadBrowserHome() {
+    setBrowserHomeLoaded(false);
+    browserView.current?.reload();
+  }
+
   return (
+    <View style={styles.appRoot}>
     <SafeAreaView style={styles.screen} edges={expanded ? [] : keyboardVisible ? ['top', 'left', 'right'] : undefined}>
       <Stack.Screen options={{ navigationBarHidden: expanded }} />
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} hidden={expanded} />
@@ -681,6 +679,8 @@ function WatchParty() {
                 sharedCookiesEnabled
                 injectedJavaScriptBeforeContentLoaded={vieFlixPageScript}
                 injectedJavaScript={vieFlixBrowserScript}
+                onLoadEnd={() => setBrowserHomeLoaded(true)}
+                onError={() => setBrowserHomeLoaded(true)}
                 onNavigationStateChange={({ canGoBack }) => { browserCanGoBack.current = canGoBack; }}
                 onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
                   if (!isTopFrame) return true;
@@ -698,15 +698,13 @@ function WatchParty() {
                     openPlaybackPage(nativeEvent.data, false);
                   }
                 }}
-                renderError={(_domain, code, description) => renderPageError(code, description, () => browserView.current?.reload())}
+                renderError={(_domain, code, description) => renderPageError(code, description, reloadBrowserHome)}
               />
             </View>
-
               <KeyboardAvoidingView
                 behavior="padding"
                 enabled={chatPaneVisible && !gifPickerVisible}
                 style={[styles.content, expanded && styles.horizontal, !party && styles.hidden]}
-                {...landscapeChatSwipeResponder.panHandlers}
             >
               {party && !partyUrl && <PartyLobby
                 token={account.session?.token}
@@ -1185,6 +1183,18 @@ function WatchParty() {
         </View>
       )}
     </SafeAreaView>
+      <Modal
+        visible={tab === 'Browser' && !browserHomeLoaded}
+        transparent
+        animationType="none"
+        statusBarTranslucent
+        onRequestClose={() => {}}
+      >
+        <View style={[styles.browserLoading, { backgroundColor: mode === 'dark' ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.42)' }]}>
+          <ActivityIndicator color={colors.accent} size="large" />
+        </View>
+      </Modal>
+    </View>
   );
 }
 
@@ -1197,7 +1207,9 @@ export default function App() {
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
+  appRoot: { flex: 1, backgroundColor: colors.screen },
   screen: { flex: 1, backgroundColor: colors.screen },
+  browserLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { flex: 1 },
   hidden: { display: 'none' },
   horizontal: { flexDirection: 'row' },
