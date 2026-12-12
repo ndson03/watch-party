@@ -242,6 +242,7 @@ io.on('connection', (socket) => {
   });
   onActiveRoom(socket, 'LEAVE_ROOM', async (room) => {
     await saveEvent(socket, room, 'activity', 'đã rời phòng');
+    socket.data.explicitlyLeavingRoom = true;
   });
   onActiveRoom(socket, 'PLAYER_EVENT', async (room, payload) => {
     if (!['PLAY', 'PAUSE', 'SEEK'].includes(payload.type) || !validPlayback(payload) ||
@@ -329,6 +330,9 @@ io.on('connection', (socket) => {
     void inRoom(roomId, async () => {
       const room = liveRooms.get(roomId);
       if (!room) return;
+      if (!socket.data.explicitlyLeavingRoom) {
+        await saveEvent(socket, room, 'activity', 'đã rời phòng');
+      }
       room.members.delete(socket.id);
       if (!room.members.size) {
         liveRooms.delete(roomId);
