@@ -13,7 +13,7 @@ const http = require('node:http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const crypto = require('node:crypto');
-const { db, initialize, history } = require('./db');
+const { db, initialize, history, readReceipts } = require('./db');
 const { authenticated, findSession, registerAccountRoutes } = require('./accounts');
 
 const app = express();
@@ -201,6 +201,7 @@ io.on('connection', (socket) => {
       if (!socket.connected) return;
       await socket.join(roomId);
       socket.emit('ROOM_HISTORY', await history(roomId));
+      socket.emit('CHAT_READ_RECEIPTS', await readReceipts(roomId));
       socket.emit('ROOM_STATE', snapshot(room, socket.id));
       broadcastPresence(room);
     }).catch((error) => { console.error(error.message); socket.emit('ROOM_ERROR', 'Không vào được phòng.'); });
@@ -248,6 +249,36 @@ io.on('connection', (socket) => {
   });
   onActiveRoom(socket, 'CHAT_MESSAGE', async (room, { content }) => {
     if (typeof content === 'string' && content.trim()) await saveEvent(socket, room, 'chat', content.trim().slice(0, 1000));
+  });
+  onActiveRoom(socket, 'CHAT_READ', async (room, { messageId }) => {
+    if (typeof messageId !== 'string' || !/^[0-9a-f-]{36}$/i.test(messageId)) return;
+    const message = await db.query('SELECT id FROM room_events WHERE id = $1 AND room_id = $2 AND kind = \'chat\'', [messageId, room.id]);
+    if (!message.rowCount) return;
+    await db.query(`INSERT INTO room_read_receipts (room_id, account_id, last_read_event_id)
+      VALUES ($1, $2, $3) ON CONFLICT (room_id, account_id) DO UPDATE
+      SET last_read_event_id = EXCLUDED.last_read_event_id, updated_at = now()
+      WHERE EXISTS (SELECT 1 FROM room_events AS next_event, room_events AS previous_event
+        WHERE next_event.id = EXCLUDED.last_read_event_id AND previous_event.id = room_read_receipts.last_read_event_id
+          AND (next_event.created_at, next_event.id) >= (previous_event.created_at, previous_event.id))`,
+    [room.id, socket.data.account.id, messageId]);
+    io.to(room.id).emit('CHAT_READ_RECEIPTS', await readReceipts(room.id));
+  });
+  onActiveRoom(socket, 'CHAT_REACTION', async (room, { messageId, emoji }) => {
+    const allowedReactions = ['👍', '👌', '🤣', '😮', '😢', '🔥'];
+    if (typeof messageId !== 'string' || !/^[0-9a-f-]{36}$/i.test(messageId) || !allowedReactions.includes(emoji)) return;
+    const message = await db.query('SELECT id FROM room_events WHERE id = $1 AND room_id = $2 AND kind = \'chat\'', [messageId, room.id]);
+    if (!message.rowCount) return;
+    const existing = await db.query('SELECT emoji FROM room_event_reactions WHERE event_id = $1 AND account_id = $2', [messageId, socket.data.account.id]);
+    if (existing.rows[0]?.emoji === emoji) {
+      await db.query('DELETE FROM room_event_reactions WHERE event_id = $1 AND account_id = $2', [messageId, socket.data.account.id]);
+    } else {
+      await db.query(`INSERT INTO room_event_reactions (event_id, account_id, emoji) VALUES ($1, $2, $3)
+        ON CONFLICT (event_id, account_id) DO UPDATE SET emoji = EXCLUDED.emoji, created_at = now()`,
+      [messageId, socket.data.account.id, emoji]);
+    }
+    const { rows } = await db.query(`SELECT emoji, count(*)::int AS count, array_agg(account_id) AS "accountIds"
+      FROM room_event_reactions WHERE event_id = $1 GROUP BY emoji`, [messageId]);
+    io.to(room.id).emit('CHAT_REACTIONS', { messageId, reactions: rows });
   });
   onActiveRoom(socket, 'CHAT_GIF', async (room, { id, title, url, previewUrl, width, height }) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||

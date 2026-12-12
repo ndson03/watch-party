@@ -31,6 +31,20 @@ async function initialize() {
     );
     ALTER TABLE room_events ADD COLUMN IF NOT EXISTS attachment jsonb;
     CREATE INDEX IF NOT EXISTS room_events_history ON room_events(room_id, created_at, id);
+    CREATE TABLE IF NOT EXISTS room_read_receipts (
+      room_id text NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      last_read_event_id uuid NOT NULL REFERENCES room_events(id) ON DELETE CASCADE,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (room_id, account_id)
+    );
+    CREATE TABLE IF NOT EXISTS room_event_reactions (
+      event_id uuid NOT NULL REFERENCES room_events(id) ON DELETE CASCADE,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      emoji text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (event_id, account_id)
+    );
     ALTER TABLE rooms ADD COLUMN IF NOT EXISTS last_active_at timestamptz;
     ALTER TABLE rooms ADD COLUMN IF NOT EXISTS name text;
     UPDATE rooms SET expires_at = COALESCE(last_active_at, created_at) + interval '10 minutes',
@@ -42,7 +56,23 @@ async function history(roomId) {
   const { rows } = await db.query(`SELECT id, room_id AS "roomId", account_id AS "accountId",
     nickname, kind, content, episode_url AS "episodeUrl", position, attachment, created_at AS "createdAt"
     FROM room_events WHERE room_id = $1 ORDER BY created_at, id`, [roomId]);
+  if (!rows.length) return rows;
+  const reactions = await db.query(`SELECT event_id AS "eventId", emoji, count(*)::int AS count,
+    array_agg(account_id) AS "accountIds" FROM room_event_reactions
+    WHERE event_id = ANY($1::uuid[]) GROUP BY event_id, emoji`, [rows.map(({ id }) => id)]);
+  const byEvent = new Map();
+  for (const reaction of reactions.rows) {
+    const summary = byEvent.get(reaction.eventId) ?? [];
+    summary.push({ emoji: reaction.emoji, count: reaction.count, accountIds: reaction.accountIds });
+    byEvent.set(reaction.eventId, summary);
+  }
+  return rows.map((row) => ({ ...row, reactions: byEvent.get(row.id) ?? [] }));
+}
+
+async function readReceipts(roomId) {
+  const { rows } = await db.query(`SELECT account_id AS "accountId", last_read_event_id AS "lastReadEventId"
+    FROM room_read_receipts WHERE room_id = $1`, [roomId]);
   return rows;
 }
 
-module.exports = { db, initialize, history };
+module.exports = { db, initialize, history, readReceipts };
