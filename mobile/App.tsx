@@ -11,7 +11,7 @@ import { WebView } from 'react-native-webview';
 import { Image } from 'expo-image';
 import * as SecureStore from 'expo-secure-store';
 import { playerPageScript } from './playerPage';
-import { getPlaybackSource, vieFlix, vieFlixBrowserScript } from './videoSources';
+import { getPlaybackSource, vieFlix, vieFlixBrowserScript, vieFlixPageScript } from './videoSources';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
 import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAccount';
@@ -486,6 +486,7 @@ function WatchParty() {
                 source={{ uri: vieFlix.home }}
                 originWhitelist={['https://*']}
                 sharedCookiesEnabled
+                injectedJavaScriptBeforeContentLoaded={vieFlixPageScript}
                 injectedJavaScript={vieFlixBrowserScript}
                 onNavigationStateChange={({ canGoBack }) => { browserCanGoBack.current = canGoBack; }}
                 onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
@@ -527,6 +528,7 @@ function WatchParty() {
                   originWhitelist={['https://*']}
                   sharedCookiesEnabled
                   allowsFullscreenVideo
+                  injectedJavaScriptBeforeContentLoaded={playbackSource === vieFlix ? vieFlixPageScript : undefined}
                   injectedJavaScript={pageScript}
                   mediaPlaybackRequiresUserAction={false}
                   onShouldStartLoadWithRequest={({ isTopFrame, url }) => {

@@ -1,5 +1,5 @@
 import { playerIcons, playerSkin } from './playerSkin';
-import { getPlaybackSource, phimFoe, vieFlix } from './videoSources';
+import { getPlaybackSource, phimFoe, vieFlix, vieFlixPageScript } from './videoSources';
 
 const { siteUrlPattern, playUrlPattern } = phimFoe;
 
@@ -50,7 +50,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
       width: attachment.width, height: attachment.height,
     } : undefined,
   }));
-  return `
+  return (usesArtPlayer ? vieFlixPageScript : '') + `
     (() => {
       if (!${source.siteUrlPattern}.test(location.href)) return;
 
