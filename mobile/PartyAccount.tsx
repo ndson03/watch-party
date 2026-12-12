@@ -328,7 +328,6 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
               <View style={styles.sectionHeading}>
                 <View>
                   <Text style={styles.sectionTitle}>Phòng của bạn</Text>
-                  <Text style={styles.sectionSubtitle}>Các phòng đã tạo hoặc từng tham gia</Text>
                 </View>
                 <View style={styles.countBadge}><Text style={styles.countText}>{rooms.length}</Text></View>
               </View>
@@ -391,7 +390,6 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
               <ThemeToggle />
             </View>
             <Text style={styles.authTitle}>{registering ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</Text>
-            <Text style={styles.authSubtitle}>Đăng nhập để lưu phòng và lịch sử xem trên tài khoản của bạn.</Text>
             <View style={styles.authSwitch}>
               <Pressable accessibilityRole="tab" accessibilityState={{ selected: !registering }} onPress={() => { setRegistering(false); setError(''); }} style={[styles.authSwitchItem, !registering && styles.authSwitchSelected]}>
                 <Text style={[styles.authSwitchText, !registering && styles.authSwitchTextSelected]}>Đăng nhập</Text>
@@ -464,9 +462,8 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
       <View style={styles.partyHeader}>
         <View style={styles.partyHeaderIcon}><Feather name="film" size={23} color={colors.accent} /></View>
         <View style={styles.partyHeaderCopy}>
-          <Text style={styles.eyebrow}>WATCH TOGETHER</Text>
-          <Text style={styles.partyTitle}>Phòng xem chung</Text>
-          <Text style={styles.sectionSubtitle}>Xem phim và trò chuyện cùng bạn bè</Text>
+          <Text style={styles.partyEyebrow}>WATCH TOGETHER</Text>
+          <Text style={styles.sectionSubtitle}>Xem phim và trò chuyện</Text>
         </View>
       </View>
 
@@ -513,11 +510,11 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
               <View style={styles.roomActionIcon}><Feather name="plus" size={17} color={colors.accent} /></View>
               <View style={styles.roomIdentity}>
                 <Text style={styles.roomActionTitle}>Tạo phòng mới</Text>
-                <Text style={styles.sectionSubtitle}>Mở phòng riêng và mời bạn bè bằng mã phòng</Text>
+                <Text style={styles.sectionSubtitle}>Mở phòng riêng và mời bạn bè</Text>
               </View>
             </View>
             <View style={styles.codeInputWrap}>
-              <TextInput onFocus={revealFocusedInput} keyboardAppearance={mode} accessibilityLabel="Tên phòng" placeholder="Tên phòng (không bắt buộc)" placeholderTextColor={colors.muted}
+              <TextInput onFocus={revealFocusedInput} keyboardAppearance={mode} accessibilityLabel="Tên phòng" placeholder="Tên phòng" placeholderTextColor={mode === 'dark' ? '#888888' : '#888888'}
                 style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
             </View>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void create()} style={[styles.createRoomButton, busy && styles.partyButtonDisabled]}>
@@ -531,7 +528,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
               <View style={styles.roomActionIcon}><Feather name="log-in" size={17} color={colors.accent} /></View>
               <View style={styles.roomIdentity}>
                 <Text style={styles.roomActionTitle}>Tham gia phòng</Text>
-                <Text style={styles.sectionSubtitle}>Nhập mã 6 chữ số do bạn bè chia sẻ</Text>
+                <Text style={styles.sectionSubtitle}>Nhập mã phòng gồm 6 chữ số</Text>
               </View>
             </View>
             <View style={styles.codeInputWrap}>
@@ -540,8 +537,8 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
                 accessibilityLabel="Mã phòng"
                 keyboardType="number-pad"
                 style={styles.codeInput}
-                placeholder="VD: 482731"
-                placeholderTextColor={colors.muted}
+                placeholder="Mã phòng"
+                placeholderTextColor="#888888"
                 autoCorrect={false}
                 maxLength={6}
                 value={code}
@@ -551,7 +548,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
               />
               {!!code && <Pressable accessibilityRole="button" accessibilityLabel="Xóa mã phòng" onPress={() => setCode('')}><Feather name="x-circle" size={17} color={colors.muted} /></Pressable>}
             </View>
-            <Text style={styles.codeHint}>{validCode ? 'Mã hợp lệ, bạn có thể vào phòng.' : 'Mã phòng gồm 6 chữ số.'}</Text>
+            {validCode && <Text style={styles.codeHint}>Mã hợp lệ, bạn có thể vào phòng.</Text>}
             <Button label="Tham gia phòng" icon="arrow-right" variant="primary" disabled={!validCode} onPress={() => onJoin(code)} />
           </View>
         </>
@@ -622,6 +619,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   profileIdentity: { flex: 1, minWidth: 0, gap: 3 },
   eyebrow: { color: colors.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
+  partyEyebrow: { color: colors.text, fontSize: 17, fontWeight: '700', letterSpacing: 0.2 },
   profileName: { color: colors.text, fontSize: 19, fontWeight: '700' },
   handle: { color: colors.muted, fontSize: 13 },
   iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.surface },
