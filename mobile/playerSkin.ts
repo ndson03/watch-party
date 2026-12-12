@@ -13,7 +13,7 @@ export const playerSkin = `
   }
   [data-watch-party-skin] > .watch-party-previews {
     position: absolute;
-    inset: 58px 10px 40px auto;
+    inset: 58px 22px 40px auto;
     z-index: 5;
     max-width: 45%;
     display: flex;
@@ -26,7 +26,7 @@ export const playerSkin = `
   .watch-party-preview {
     flex: none;
     padding: 5px 10px;
-    border: 1px solid rgba(255, 255, 255, .18);
+    border: 0;
     border-radius: 9px;
     background: rgba(135, 135, 135, .24);
     backdrop-filter: blur(7px) saturate(120%);
@@ -159,7 +159,7 @@ export const playerSkin = `
   [data-watch-party-skin] .vjs-title-bar-description { font-size: 12px; line-height: 1.3; }
   [data-watch-party-skin] > .watch-party-control {
     position: absolute;
-    inset: 50% 6px auto auto;
+    inset: 50% 22px auto auto;
     z-index: 5;
     display: inline-flex;
     align-items: center;
