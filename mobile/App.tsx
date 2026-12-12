@@ -32,15 +32,21 @@ const gifCategories = [
 ] as const;
 type GifCategory = (typeof gifCategories)[number]['id'];
 type GiphySearchResult = { gifs: GifAttachment[]; nextOffset: number; hasMore: boolean };
+type CachedGifResults = GiphySearchResult & { cachedAt: number };
 const dockClearance = 76;
 type Tab = (typeof tabs)[number];
 const tabIcons: Record<Tab, keyof typeof Feather.glyphMap> = { Profile: 'user', Browser: 'search', Party: 'play' };
 
-function ChatPane({ children, style, animatedWidth, visible }: {
+function gifResultsCacheKey(platform: string, trending: boolean, query: string) {
+  return trending ? `${platform}:trending` : query.trim() ? `${platform}:search:${query.trim().toLocaleLowerCase()}` : '';
+}
+
+function ChatPane({ children, style, animatedWidth, visible, onTouchStart }: {
   children: ReactNode;
   style: StyleProp<ViewStyle>;
   animatedWidth?: Animated.Value;
   visible: boolean;
+  onTouchStart?: () => void;
 }) {
   return (
     <Animated.View
@@ -49,7 +55,39 @@ function ChatPane({ children, style, animatedWidth, visible }: {
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
-      <View style={style}>{children}</View>
+      <View style={style} onTouchStart={onTouchStart}>{children}</View>
+    </Animated.View>
+  );
+}
+
+function AnimatedReactionBar({ children, style }: { children: ReactNode; style: StyleProp<ViewStyle> }) {
+  const progress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.spring(progress, { toValue: 1, tension: 190, friction: 17, useNativeDriver: true }).start();
+    return () => progress.stopAnimation();
+  }, [progress]);
+  return (
+    <Animated.View onTouchStart={(event) => event.stopPropagation()} style={[style, {
+      opacity: progress,
+      transform: [
+        { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [7, 0] }) },
+        { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
+      ],
+    }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+function AnimatedReactionOption({ children, index }: { children: ReactNode; index: number }) {
+  const progress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(progress, { toValue: 1, duration: 130, delay: index * 35, useNativeDriver: true }).start();
+    return () => progress.stopAnimation();
+  }, [index, progress]);
+  return (
+    <Animated.View style={{ opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-9, 0] }) }] }}>
+      {children}
     </Animated.View>
   );
 }
@@ -82,7 +120,8 @@ function WatchParty() {
   const [gifPickerVisible, setGifPickerVisible] = useState(false);
   const [gifSheetDragY] = useState(() => new Animated.Value(0));
   const gifSheetPanResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
+    // Let taps on the search/close control pass through; claim only a vertical drag.
+    onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 4 && gesture.dy > Math.abs(gesture.dx),
     onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_event, gesture) => gifSheetDragY.setValue(Math.max(0, gesture.dy)),
@@ -109,7 +148,13 @@ function WatchParty() {
   const [gifQuery, setGifQuery] = useState('');
   const [gifCategory, setGifCategory] = useState<GifCategory | null>('trending');
   const [gifSearchOpen, setGifSearchOpen] = useState(false);
+  const gifCategoryQuery = gifCategory ? gifCategories.find(({ id }) => id === gifCategory)?.query ?? '' : '';
+  const gifRequestQuery = (gifCategory && !gifSearchOpen ? gifCategoryQuery : gifQuery).trim();
+  const gifTrendingRequest = !gifSearchOpen && gifCategory === 'trending' && !gifQuery.trim();
+  const gifPlatform = Platform.OS === 'ios' ? 'ios' : 'android';
+  const activeGifCacheKey = gifResultsCacheKey(gifPlatform, gifTrendingRequest, gifRequestQuery);
   const [gifResults, setGifResults] = useState<GifAttachment[]>([]);
+  const gifResultsCache = useRef(new Map<string, CachedGifResults>());
   const [gifLoading, setGifLoading] = useState(false);
   const [gifLoadingMore, setGifLoadingMore] = useState(false);
   const [gifHasMore, setGifHasMore] = useState(false);
@@ -117,13 +162,24 @@ function WatchParty() {
   const gifPageRequest = useRef(false);
   const gifSearchVersion = useRef(0);
   const [gifError, setGifError] = useState('');
+  const [gifModalBaseHeight, setGifModalBaseHeight] = useState(0);
+  function restoreGifResultsFromCache(key: string) {
+    const cached = key ? gifResultsCache.current.get(key) : undefined;
+    setGifResults(cached?.gifs ?? []);
+    gifOffset.current = cached?.nextOffset ?? 0;
+    setGifHasMore(cached?.hasMore ?? false);
+    setGifLoadingMore(false);
+    return cached;
+  }
   const [showActivityLogs, setShowActivityLogs] = useState(true);
+  const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string>();
   const [landscapeChat, setLandscapeChat] = useState<'closed' | 'open' | 'closing'>('closed');
   const [animatedChatWidth] = useState(() => new Animated.Value(0));
   const chatOpen = landscapeChat === 'open';
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
   const [keyboardTop, setKeyboardTop] = useState(() => Keyboard.metrics()?.screenY);
   const [contentHeight, setContentHeight] = useState(0);
+  const stableContentHeight = useRef(0);
   const [keyboardOverlap, setKeyboardOverlap] = useState(0);
   const [playerReady, setPlayerReady] = useState(false);
   const [playerTimedOut, setPlayerTimedOut] = useState(false);
@@ -136,7 +192,10 @@ function WatchParty() {
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
-  const { messages, unread, previews, presence, connected, error: roomError, send, sendGif, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
+  const { messages, unread, previews, readReceipts, presence, connected, error: roomError, send, sendGif, sendReaction, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
+  const messagePositions = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages]);
+  const lastOwnMessageId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'chat' && message.accountId === account.session?.account.id)?.id,
+    [messages, account.session?.account.id]);
   const playbackSource = selectedSource ? getPlaybackSource(selectedSource) : undefined;
   const partyUrl = playbackSource ? selectedSource : undefined;
   const inPlayback = party && Boolean(partyUrl);
@@ -144,6 +203,7 @@ function WatchParty() {
   const chatVisible = inPlayback && (!expanded || chatOpen);
   const chatPaneVisible = chatVisible || (expanded && landscapeChat === 'closing');
   const typingInChat = chatPaneVisible && keyboardVisible;
+  const keepLandscapePlayerFrame = expanded && gifPickerVisible && gifSearchOpen && keyboardVisible && stableContentHeight.current > 0;
   const showDock = !expanded && !keyboardVisible;
   const dockTint = Platform.OS === 'android'
     ? mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'
@@ -230,26 +290,30 @@ function WatchParty() {
   }, [loadedQuickMessageKey, quickMessageStorageKey, quickMessages]);
 
   useEffect(() => {
-    const categoryQuery = gifCategory ? gifCategories.find(({ id }) => id === gifCategory)?.query ?? '' : '';
-    const query = (gifCategory ? categoryQuery : gifQuery).trim();
-    const trending = !gifSearchOpen && gifCategory === 'trending' && !gifQuery.trim();
-    if (!gifPickerVisible || !account.session?.token || (!trending && !query)) return;
-    let active = true;
+    if (!gifPickerVisible || !account.session?.token || (!gifTrendingRequest && !gifRequestQuery)) return;
+    const cached = gifResultsCache.current.get(activeGifCacheKey);
     const searchVersion = ++gifSearchVersion.current;
+    gifPageRequest.current = false;
+    setGifError('');
+    if (cached) {
+      setGifResults(cached.gifs);
+      gifOffset.current = cached.nextOffset;
+      setGifHasMore(cached.hasMore);
+    }
+    if (cached && Date.now() - cached.cachedAt < 5 * 60 * 1000) {
+      setGifLoading(false);
+      return;
+    }
+    let active = true;
     const timer = setTimeout(() => {
-      setGifLoading(true);
-      setGifError('');
-      setGifResults([]);
-      setGifHasMore(false);
-      gifOffset.current = 0;
-      gifPageRequest.current = false;
-      const platform = Platform.OS === 'ios' ? 'ios' : 'android';
-      const path = trending
-        ? `/gifs/trending?platform=${platform}&offset=0`
-        : `/gifs/search?q=${encodeURIComponent(query)}&platform=${platform}&offset=0`;
+      if (!cached) setGifLoading(true);
+      const path = gifTrendingRequest
+        ? `/gifs/trending?platform=${gifPlatform}&offset=0`
+        : `/gifs/search?q=${encodeURIComponent(gifRequestQuery)}&platform=${gifPlatform}&offset=0`;
       void partyRequest<GiphySearchResult>(path, account.session?.token)
         .then((result) => {
           if (!active || gifSearchVersion.current !== searchVersion) return;
+          gifResultsCache.current.set(activeGifCacheKey, { ...result, cachedAt: Date.now() });
           setGifResults(result.gifs);
           gifOffset.current = result.nextOffset;
           setGifHasMore(result.hasMore);
@@ -258,27 +322,25 @@ function WatchParty() {
         .finally(() => { if (active) setGifLoading(false); });
     }, 400);
     return () => { active = false; clearTimeout(timer); };
-  }, [account.session?.token, gifCategory, gifPickerVisible, gifQuery, gifSearchOpen]);
+  }, [account.session?.token, activeGifCacheKey, gifPickerVisible, gifPlatform, gifRequestQuery, gifTrendingRequest]);
 
   const loadMoreGifs = useCallback(() => {
-    const categoryQuery = gifCategory ? gifCategories.find(({ id }) => id === gifCategory)?.query ?? '' : '';
-    const query = (gifCategory ? categoryQuery : gifQuery).trim();
-    const trending = !gifSearchOpen && gifCategory === 'trending' && !gifQuery.trim();
-    if (!gifPickerVisible || !gifHasMore || gifLoading || gifPageRequest.current || !account.session?.token || (!trending && !query)) return;
+    if (!gifPickerVisible || !gifHasMore || gifLoading || gifPageRequest.current || !account.session?.token || (!gifTrendingRequest && !gifRequestQuery)) return;
     gifPageRequest.current = true;
     const searchVersion = gifSearchVersion.current;
     setGifLoadingMore(true);
-    const platform = Platform.OS === 'ios' ? 'ios' : 'android';
     const offset = gifOffset.current;
-    const path = trending
-      ? `/gifs/trending?platform=${platform}&offset=${offset}`
-      : `/gifs/search?q=${encodeURIComponent(query)}&platform=${platform}&offset=${offset}`;
+    const path = gifTrendingRequest
+      ? `/gifs/trending?platform=${gifPlatform}&offset=${offset}`
+      : `/gifs/search?q=${encodeURIComponent(gifRequestQuery)}&platform=${gifPlatform}&offset=${offset}`;
     void partyRequest<GiphySearchResult>(path, account.session?.token)
       .then((result) => {
         if (gifSearchVersion.current !== searchVersion) return;
-        setGifResults((current) => {
-          const existingIds = new Set(current.map((gif) => gif.id));
-          return [...current, ...result.gifs.filter((gif) => !existingIds.has(gif.id))];
+        const existingIds = new Set(gifResults.map((gif) => gif.id));
+        const merged = [...gifResults, ...result.gifs.filter((gif) => !existingIds.has(gif.id))];
+        setGifResults(merged);
+        gifResultsCache.current.set(activeGifCacheKey, {
+          gifs: merged, nextOffset: result.nextOffset, hasMore: result.hasMore, cachedAt: Date.now(),
         });
         gifOffset.current = result.nextOffset;
         setGifHasMore(result.hasMore);
@@ -291,7 +353,7 @@ function WatchParty() {
         gifPageRequest.current = false;
         setGifLoadingMore(false);
       });
-  }, [account.session?.token, gifCategory, gifHasMore, gifLoading, gifPickerVisible, gifQuery, gifSearchOpen]);
+  }, [account.session?.token, activeGifCacheKey, gifHasMore, gifLoading, gifPickerVisible, gifPlatform, gifRequestQuery, gifResults, gifTrendingRequest]);
 
   function selectPartyUrl(url: string) {
     if (!playbackSource || getPlaybackSource(url) !== playbackSource || url === partyUrl || url === requestedPartyUrl.current) return;
@@ -581,7 +643,12 @@ function WatchParty() {
     <SafeAreaView style={styles.screen} edges={expanded ? [] : keyboardVisible ? ['top', 'left', 'right'] : undefined}>
       <Stack.Screen options={{ navigationBarHidden: expanded }} />
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} hidden={expanded} />
-      <View ref={contentBounds} collapsable={false} style={styles.content} onLayout={({ nativeEvent }) => setContentHeight(nativeEvent.layout.height)}>
+      <View ref={contentBounds} collapsable={false}
+        style={[styles.content, keepLandscapePlayerFrame && { flex: 0, flexShrink: 0, height: stableContentHeight.current }]}
+        onLayout={({ nativeEvent }) => {
+          setContentHeight(nativeEvent.layout.height);
+          if (!(expanded && gifPickerVisible && gifSearchOpen)) stableContentHeight.current = nativeEvent.layout.height;
+        }}>
         <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios' && !chatPaneVisible}
           style={[styles.content, !chatPaneVisible && keyboardVisible && keyboardOverlap > 0 && { paddingBottom: keyboardOverlap }]}>
           <BlurTargetView ref={setDockBackdrop} style={styles.content}>
@@ -619,7 +686,7 @@ function WatchParty() {
 
               <KeyboardAvoidingView
                 behavior="padding"
-                enabled={chatPaneVisible}
+                enabled={chatPaneVisible && !gifPickerVisible}
                 style={[styles.content, expanded && styles.horizontal, !party && styles.hidden]}
                 {...landscapeChatSwipeResponder.panHandlers}
             >
@@ -726,7 +793,7 @@ function WatchParty() {
                   typingInChat && styles.chatTyping,
                   typingInChat && !expanded && styles.chatTypingPortrait,
                   !!dockInset && { paddingBottom: dockInset },
-                ]}>
+                ]} onTouchStart={() => { if (reactionPickerMessageId) setReactionPickerMessageId(undefined); }}>
                   {!expanded && !typingInChat && (
                     <View style={styles.chatHeader}>
                       <View style={styles.chatHeadingGroup}>
@@ -803,22 +870,60 @@ function WatchParty() {
                         ? Math.max(0.5, Math.min(2.5, message.attachment!.width / message.attachment!.height))
                         : 1.5;
                       const chatGifWidth = Math.min(160, 140 * gifAspectRatio);
+                      const messagePosition = messagePositions.get(message.id) ?? -1;
+                      const seenByCount = readReceipts.filter((receipt) => receipt.accountId !== message.accountId &&
+                        (messagePositions.get(receipt.lastReadEventId) ?? -1) >= messagePosition).length;
                       return (
-                        <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
+                        <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn, reactionPickerMessageId === message.id && styles.chatMessageRowActive]}>
                           {ownMessage && showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
-                          {gifMessage ? (
-                            <View style={[styles.gifMessage, ownMessage && styles.gifMessageOwn]}>
-                              {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
-                              <Image source={{ uri: message.attachment!.url }} contentFit="contain" autoplay
-                                style={[styles.chatGif, { width: chatGifWidth, height: chatGifWidth / gifAspectRatio }]}
-                                accessibilityLabel={message.attachment!.title || 'GIF'} />
-                            </View>
-                          ) : (
-                            <View style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther, emojiMessage && styles.chatEmojiBubble]}>
-                              {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
-                              <Text style={[styles.chatMessageText, emojiMessage && styles.chatEmojiText]}>{message.content}</Text>
-                            </View>
-                          )}
+                          <View style={[styles.chatMessageBody, ownMessage && styles.chatMessageBodyOwn]}>
+                            {gifMessage ? (
+                              <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
+                                onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
+                                style={[styles.gifMessage, ownMessage && styles.gifMessageOwn]}>
+                                {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
+                                <Image source={{ uri: message.attachment!.url }} contentFit="contain" autoplay
+                                  style={[styles.chatGif, { width: chatGifWidth, height: chatGifWidth / gifAspectRatio }]}
+                                  accessibilityLabel={message.attachment!.title || 'GIF'} />
+                              </Pressable>
+                            ) : (
+                              <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
+                                onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
+                                style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther, emojiMessage && styles.chatEmojiBubble]}>
+                                {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
+                                <Text style={[styles.chatMessageText, emojiMessage && styles.chatEmojiText]}>{message.content}</Text>
+                              </Pressable>
+                            )}
+                            {!!message.reactions?.length && <AnimatedReactionBar style={[styles.reactionRow, ownMessage && styles.reactionRowOwn]}>
+                              {(message.reactions ?? []).map((reaction) => (
+                                <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`${reaction.emoji}, ${reaction.count} cảm xúc`}
+                                  onPress={() => sendReaction(message.id, reaction.emoji)}
+                                  style={[styles.reactionChip, reaction.accountIds.includes(account.session?.account.id ?? '') && styles.reactionChipSelected]}>
+                                  <Text style={styles.reactionEmoji}>{reaction.emoji}</Text>
+                                  <Text style={styles.reactionCount}>{reaction.count}</Text>
+                                </Pressable>
+                              ))}
+                            </AnimatedReactionBar>}
+                            {reactionPickerMessageId === message.id && (
+                              <AnimatedReactionBar style={[styles.reactionPicker, ownMessage && styles.reactionPickerOwn]}>
+                                {['👍', '👌', '🤣', '😮', '😢', '🔥'].map((emoji, index) => (
+                                  <AnimatedReactionOption key={emoji} index={index}>
+                                    <Pressable accessibilityRole="button" accessibilityLabel={`Thả ${emoji}`}
+                                      onPress={() => { sendReaction(message.id, emoji); setReactionPickerMessageId(undefined); }}
+                                      style={styles.reactionOption}>
+                                      <Text style={styles.reactionOptionText}>{emoji}</Text>
+                                    </Pressable>
+                                  </AnimatedReactionOption>
+                                ))}
+                              </AnimatedReactionBar>
+                            )}
+                            {ownMessage && message.id === lastOwnMessageId && (
+                              <View style={styles.chatReadStatus}>
+                                <Feather name={seenByCount ? 'check-circle' : 'check'} size={12} color={seenByCount ? colors.accent : colors.muted} />
+                                <Text style={styles.chatReadStatusText}>{seenByCount ? 'Đã xem' : 'Đã gửi'}</Text>
+                              </View>
+                            )}
+                          </View>
                           {!ownMessage && showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
                         </View>
                       );
@@ -854,7 +959,16 @@ function WatchParty() {
                       style={styles.composerInput}
                     />
                     <Pressable accessibilityRole="button" accessibilityLabel="Tìm GIF" style={styles.gifButton}
-                      disabled={!connected} onPress={() => { gifSheetDragY.setValue(0); setGifQuery(''); setGifCategory('trending'); setGifSearchOpen(false); setGifPickerVisible(true); }}>
+                      disabled={!connected} onPress={() => {
+                        gifSheetDragY.setValue(0);
+                        setGifQuery('');
+                        setGifCategory('trending');
+                        setGifSearchOpen(false);
+                        const cached = restoreGifResultsFromCache(gifResultsCacheKey(gifPlatform, true, ''));
+                        setGifLoading(Boolean(account.session?.token && !cached));
+                        setGifError('');
+                        setGifPickerVisible(true);
+                      }}>
                       <Text style={[styles.gifButtonText, !connected && styles.quickMessageDisabled]}>GIF</Text>
                     </Pressable>
                     <Pressable accessibilityRole="button"
@@ -883,9 +997,26 @@ function WatchParty() {
                     </View>
                   </View>
                   <Modal visible={chatVisible && gifPickerVisible} transparent animationType="slide" onRequestClose={() => setGifPickerVisible(false)}>
-                    <View style={styles.gifModalBackdrop}>
+                    <View style={styles.gifModalBackdrop} onLayout={({ nativeEvent }) => {
+                      if (!gifSearchOpen && !keyboardVisible && Math.abs(gifModalBaseHeight - nativeEvent.layout.height) > 1) {
+                        setGifModalBaseHeight(nativeEvent.layout.height);
+                      }
+                    }}>
                       <Pressable accessibilityRole="button" accessibilityLabel="Đóng tìm GIF" style={StyleSheet.absoluteFill} onPress={() => setGifPickerVisible(false)} />
-                      <Animated.View style={[styles.gifSheet, expanded && styles.gifSheetLandscape, expanded && { paddingHorizontal: 10, paddingTop: insets.top + 12, paddingBottom: 0 }, { transform: [{ translateY: gifSheetDragY }] }]}>
+                      <Animated.View style={[
+                        styles.gifSheet,
+                        expanded && styles.gifSheetLandscape,
+                        {
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          top: (gifModalBaseHeight || screen.height) * (expanded ? 0.17 : 0.28),
+                          bottom: undefined,
+                          height: (gifModalBaseHeight || screen.height) * (expanded ? 0.83 : 0.72),
+                        },
+                        expanded && { paddingHorizontal: 10, paddingTop: insets.top + 12, paddingBottom: 0 },
+                        { transform: [{ translateY: gifSheetDragY }] },
+                      ]}>
                         <View collapsable={false} accessible accessibilityRole="button" accessibilityLabel="Kéo xuống để đóng GIF" {...gifSheetPanResponder.panHandlers} style={styles.gifDragHandleArea}>
                           <View style={[styles.gifDragHandle, { backgroundColor: colors.text }]} />
                         </View>
@@ -893,26 +1024,22 @@ function WatchParty() {
                           <Pressable accessibilityRole="button" accessibilityLabel={gifSearchOpen ? 'Đóng tìm kiếm' : 'Tìm kiếm GIF'}
                             onPress={() => {
                               Keyboard.dismiss();
+                              const returnToTrending = gifSearchOpen;
                               setGifQuery('');
-                              setGifCategory(gifSearchOpen ? 'trending' : null);
-                              setGifResults([]);
-                              setGifHasMore(false);
-                              setGifLoading(Boolean(account.session?.token && gifSearchOpen));
-                              setGifLoadingMore(false);
+                              setGifCategory(returnToTrending ? 'trending' : null);
+                              const cached = restoreGifResultsFromCache(returnToTrending ? gifResultsCacheKey(gifPlatform, true, '') : '');
+                              setGifLoading(Boolean(account.session?.token && returnToTrending && !cached));
                               setGifError('');
                               setGifSearchOpen((open) => !open);
-                            }} style={styles.gifSearchToggle}>
+                          }} hitSlop={12} style={styles.gifSearchToggle}>
                             <Feather name={gifSearchOpen ? 'x' : 'search'} size={18} color={gifSearchOpen ? colors.muted : '#7658E8'} />
                           </Pressable>
                           {gifSearchOpen ? (
                             <TextInput autoFocus keyboardAppearance={mode} value={gifQuery} onChangeText={(query) => {
                               setGifCategory(null);
-                              if (!query.trim()) {
-                                setGifResults([]);
-                                setGifHasMore(false);
-                                setGifLoading(false);
-                                setGifLoadingMore(false);
-                              } else setGifLoading(Boolean(account.session?.token));
+                              const cached = restoreGifResultsFromCache(gifResultsCacheKey(gifPlatform, false, query));
+                              setGifLoading(Boolean(account.session?.token && query.trim() && !cached));
+                              setGifError('');
                               setGifQuery(query);
                             }} disableFullscreenUI returnKeyType="search"
                               placeholder="Tìm GIF" placeholderTextColor={colors.muted} style={styles.gifSearchInput} />
@@ -926,10 +1053,8 @@ function WatchParty() {
                                 onPress={() => {
                                   setGifQuery('');
                                   setGifCategory(category.id);
-                                  setGifResults([]);
-                                  setGifHasMore(false);
-                                  setGifLoading(Boolean(account.session?.token));
-                                  setGifLoadingMore(false);
+                                  const cached = restoreGifResultsFromCache(gifResultsCacheKey(gifPlatform, category.id === 'trending', category.query));
+                                  setGifLoading(Boolean(account.session?.token && !cached));
                                   setGifError('');
                                   setGifSearchOpen(false);
                                 }}
@@ -1044,16 +1169,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   gifButton: { minWidth: 34, height: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 7, backgroundColor: colors.surface },
   gifButtonText: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
   gifModalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'transparent' },
-  gifSheet: { position: 'relative', height: '72%', padding: 10, paddingBottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: colors.panel },
-  gifSheetLandscape: { position: 'absolute', top: undefined, bottom: 0, left: 0, right: 0, height: '83%', borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+  gifSheet: { position: 'absolute', zIndex: 10, elevation: 10, padding: 10, paddingBottom: 0, borderRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, backgroundColor: colors.panel },
+  gifSheetLandscape: { position: 'absolute', top: undefined, bottom: 0, left: 0, right: 0, height: '83%', borderTopLeftRadius: 36, borderTopRightRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   gifDragHandleArea: { position: 'absolute', top: -7, left: 0, right: 0, height: 16, alignItems: 'center', justifyContent: 'center', zIndex: 20 },
   gifDragHandle: { width: 80, height: 4, borderRadius: 2, opacity: 0.82 },
-  gifCategoryRow: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  gifSearchInput: { flex: 1, minWidth: 0, height: 40, paddingHorizontal: 15, paddingVertical: 0, borderRadius: 20, backgroundColor: colors.screen, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, color: colors.text, fontSize: 14, textAlignVertical: 'center', includeFontPadding: false },
+  gifCategoryRow: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, zIndex: 11, elevation: 11 },
+  gifSearchInput: { flex: 1, minWidth: 0, height: 40, paddingHorizontal: 15, paddingVertical: 0, borderRadius: 20, backgroundColor: colors.screen, color: colors.text, fontSize: 14, textAlignVertical: 'center', includeFontPadding: false },
   gifCategoryScroll: { flex: 1, minWidth: 0, height: 40 },
   gifCategoryTabs: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 2 },
   gifCategoryTab: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent' },
-  gifSearchToggle: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent' },
+  gifSearchToggle: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent', zIndex: 12, elevation: 12 },
   gifCategoryTabSelected: { backgroundColor: colors.accentSurface },
   gifLoading: { marginVertical: 10 },
   gifError: { marginVertical: 8, color: colors.danger, fontSize: 12 },
@@ -1077,14 +1202,29 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatEmptyHint: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   chatMessageRow: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'flex-end', gap: 5 },
   chatMessageRowOwn: { justifyContent: 'flex-end' },
-  chatBubble: { maxWidth: '88%', paddingHorizontal: 13, paddingTop: 10, paddingBottom: 8, borderRadius: 16, gap: 4 },
+  chatMessageRowActive: { zIndex: 20 },
+  chatMessageBody: { flexShrink: 1, maxWidth: '100%', alignItems: 'flex-start', gap: 3, position: 'relative' },
+  chatMessageBodyOwn: { alignItems: 'flex-end' },
+  chatBubble: { maxWidth: '100%', paddingHorizontal: 13, paddingTop: 10, paddingBottom: 8, borderRadius: 16, gap: 4 },
   chatBubbleOther: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
   chatBubbleOwn: { backgroundColor: colors.selected, borderBottomRightRadius: 5 },
   chatEmojiBubble: { padding: 0, backgroundColor: 'transparent', borderRadius: 0 },
   chatSender: { color: colors.accent, fontSize: 12, fontWeight: '700' },
   chatMessageText: { color: colors.text, fontSize: 15, lineHeight: 21 },
   chatEmojiText: { fontSize: 32, lineHeight: 40 },
-  gifMessage: { maxWidth: '88%', gap: 4 },
+  reactionRow: { minHeight: 24, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  reactionRowOwn: { justifyContent: 'flex-end' },
+  reactionChip: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, borderRadius: 12, backgroundColor: colors.surface },
+  reactionChipSelected: { backgroundColor: colors.accentSurface },
+  reactionEmoji: { fontSize: 12 },
+  reactionCount: { color: colors.text, fontSize: 11, fontWeight: '600' },
+  reactionPicker: { position: 'absolute', top: -40, left: 0, zIndex: 30, flexDirection: 'row', gap: 5, padding: 5, borderRadius: 17, backgroundColor: colors.panel },
+  reactionPickerOwn: { left: undefined, right: 0 },
+  reactionOption: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: 'transparent' },
+  reactionOptionText: { fontSize: 17 },
+  chatReadStatus: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 3 },
+  chatReadStatusText: { color: colors.muted, fontSize: 10 },
+  gifMessage: { maxWidth: '100%', gap: 4 },
   gifMessageOwn: { alignItems: 'flex-end' },
   chatGif: { width: 210, borderRadius: 10 },
   chatTimestamp: { color: colors.muted, fontSize: 11, paddingBottom: 3 },
@@ -1093,7 +1233,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   activityMessageText: { flexShrink: 1, color: colors.muted, fontSize: 12, lineHeight: 18 },
   activitySender: { color: colors.accent, fontWeight: '700' },
   composer: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  composerField: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, borderRadius: 24, backgroundColor: colors.screen, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  composerField: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, borderRadius: 24, backgroundColor: colors.screen },
   quickMessageToggle: { width: 30, height: 34, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
   composerInput: { flex: 1, minWidth: 0, minHeight: 40, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: 'transparent', color: colors.text, fontSize: 15 },
   dock: {
@@ -1103,7 +1243,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row', padding: 5,
-    borderWidth: 1, borderColor: colors.border, borderRadius: 999,
+    borderRadius: 999,
     overflow: 'hidden',
   },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 8, borderRadius: 999 },

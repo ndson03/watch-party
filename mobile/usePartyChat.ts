@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
-import { serverUrl, type GifAttachment, type RoomEvent, type RoomPresence } from './partyApi';
+import { serverUrl, type ChatReadReceipt, type GifAttachment, type RoomEvent, type RoomPresence } from './partyApi';
 
 type ChatMessage = RoomEvent;
 
@@ -21,6 +21,9 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   const [selectedSource, setSelectedSource] = useState<string>();
   const [sourceVersion, setSourceVersion] = useState(0);
   const [chat, setChat] = useState<{ messages: ChatMessage[]; unread: number; previews: (ChatMessage & { expiresAt: number })[] }>({ messages: [], unread: 0, previews: [] });
+  const [readReceipts, setReadReceipts] = useState<ChatReadReceipt[]>([]);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  const lastReadSent = useRef<string | undefined>(undefined);
   const dismissPreview = useCallback((id: string) => {
     setChat((current) => ({ ...current, previews: current.previews.filter((message) => message.id !== id) }));
   }, []);
@@ -28,6 +31,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   useEffect(() => {
     visible.current = chatVisible;
     function markRead() {
+      setAppActive(AppState.currentState === 'active');
       if (visible.current && AppState.currentState === 'active') {
         setChat((current) => current.unread ? { ...current, unread: 0, previews: [] } : current);
       }
@@ -37,14 +41,23 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     return () => subscription.remove();
   }, [chatVisible]);
 
+  const latestReadMessageId = [...chat.messages].reverse().find((message) => message.kind === 'chat')?.id;
+  useEffect(() => {
+    if (!chatVisible || !appActive || !connected || !latestReadMessageId || lastReadSent.current === latestReadMessageId) return;
+    socket.current?.emit('CHAT_READ', { messageId: latestReadMessageId });
+    lastReadSent.current = latestReadMessageId;
+  }, [chatVisible, appActive, connected, latestReadMessageId]);
+
   useEffect(() => {
     if (!token || !serverUrl || !roomId) return;
     const connection = io(serverUrl, { auth: { token } });
     let initialized = false;
     socket.current = connection;
+    lastReadSent.current = undefined;
     pendingEpisode.current = undefined;
     connection.on('connect', () => {
       setPresence(undefined);
+      setReadReceipts([]);
       if (!initialized) {
         setChat({ messages: [], unread: 0, previews: [] });
         setSelectedSource(undefined);
@@ -58,6 +71,10 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     connection.on('ROOM_ERROR', setError);
     connection.on('ROOM_PRESENCE', setPresence);
     connection.on('ROOM_HISTORY', (messages: ChatMessage[]) => setChat((current) => ({ ...current, messages })));
+    connection.on('CHAT_READ_RECEIPTS', (receipts: ChatReadReceipt[]) => setReadReceipts(receipts));
+    connection.on('CHAT_REACTIONS', ({ messageId, reactions }: { messageId: string; reactions: NonNullable<ChatMessage['reactions']> }) => {
+      setChat((current) => ({ ...current, messages: current.messages.map((message) => message.id === messageId ? { ...message, reactions } : message) }));
+    });
     function receive(state: PlaybackState & { playUrl?: string }, heartbeat = false) {
       if (state.playUrl) {
         setSelectedSource(state.playUrl);
@@ -130,6 +147,12 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     return true;
   }
 
+  function sendReaction(messageId: string, emoji: string) {
+    if (!connected || !socket.current?.connected) return false;
+    socket.current.emit('CHAT_REACTION', { messageId, emoji });
+    return true;
+  }
+
   function sendPlayback(event: PlaybackEvent) {
     if (!connected || !socket.current?.connected) return;
     if (event.type === 'HEARTBEAT') {
@@ -154,6 +177,6 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   }
 
   const activeRoom = Boolean(roomId && socketRoomId === roomId);
-  return { ...chat, presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, sendGif, dismissPreview,
+  return { ...chat, readReceipts, presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, sendGif, sendReaction, dismissPreview,
     playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode };
 }
