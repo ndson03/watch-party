@@ -31,15 +31,41 @@ export function getPlaybackSource(url: string) {
 const telegramLinks = 'a:is([href^="https://t.me/"], [href^="https://telegram.me/"], [href^="tg:"])';
 const shareButton = 'button:is([title="Chia sẻ" i], [aria-label="Chia sẻ" i])';
 const shareLinks = 'a:is([href^="https://www.facebook.com/sharer/"], [href^="https://t.me/share/"])';
+const mobileNav = ':is(nav, div).fixed.bottom-0.left-0.right-0.pointer-events-none';
+const scrollToTop = 'button[aria-label="Trở về đầu trang"]';
+const headerHomeLink = 'nav.fixed.top-0 a[href="/"][title="trang chủ" i]';
 
 const vieFlixPageStyles = `
+  button[aria-label$="thanh điều hướng" i],
+  button[title="Bình luận"],
   [data-watch-party-hidden] {
+    display: none !important;
+  }
+
+  ${mobileNav} > :not(${scrollToTop}, :has(${scrollToTop})) {
+    display: none !important;
+  }
+
+  ${headerHomeLink} {
+    min-height: 36px;
+    padding-inline: 4px;
+    color: white;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  ${headerHomeLink}::before {
+    content: "Trang chủ";
+  }
+
+  ${headerHomeLink} > div:has(img[alt="VIEFLIX" i]) {
     display: none !important;
   }
 
   footer,
   img[alt="VIEFLIX" i],
-  a:has(img[alt="VIEFLIX" i]),
+  a:has(img[alt="VIEFLIX" i]):not(${headerHomeLink}),
   .fixed:has(> div > div > img[alt="VIEFLIX" i]),
   a:is([href="/tai-khoan"], [href^="/tai-khoan/"], [href^="/tai-khoan?"], [href="/dang-nhap"], [href="/dang-ky"]),
   a[href="/cong-dong"],
