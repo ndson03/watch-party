@@ -100,6 +100,7 @@ function WatchParty() {
   const requestedPartyUrl = useRef<string | undefined>(undefined);
   const browserCanGoBack = useRef(false);
   const chatList = useRef<ComponentRef<typeof ScrollView>>(null);
+  const chatAtBottom = useRef(true);
   const [dockBackdrop, setDockBackdrop] = useState<ComponentRef<typeof View> | null>(null);
   const contentBounds = useRef<ComponentRef<typeof View>>(null);
   const blurTarget = useMemo(() => ({ current: dockBackdrop }), [dockBackdrop]);
@@ -192,7 +193,7 @@ function WatchParty() {
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
-  const { messages, unread, previews, readReceipts, presence, connected, error: roomError, send, sendGif, sendReaction, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
+  const { messages, unread, previews, readReceipts, typingUsers, presence, connected, error: roomError, send, sendGif, sendReaction, sendTyping, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen), account.session?.account.id, account.session?.account.nickname);
   const messagePositions = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages]);
   const lastOwnMessageId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'chat' && message.accountId === account.session?.account.id)?.id,
     [messages, account.session?.account.id]);
@@ -378,7 +379,7 @@ function WatchParty() {
   }, [typingInChat]);
 
   useEffect(() => {
-    if (!messages.length) return;
+    if (!messages.length || !chatAtBottom.current) return;
     const frame = requestAnimationFrame(() => chatList.current?.scrollToEnd({ animated: true }));
     return () => cancelAnimationFrame(frame);
   }, [messages.length]);
@@ -591,6 +592,7 @@ function WatchParty() {
 
   function switchRoom(id?: string) {
     if (id !== roomId) {
+      sendTyping(false);
       setPlayerReady(false);
       setLoadFailed(false);
       setPlayerTimedOut(false);
@@ -603,12 +605,14 @@ function WatchParty() {
 
   function sendDraft() {
     if (!send(draft)) return;
+    sendTyping(false);
     setDraft('');
     chatList.current?.scrollToEnd({ animated: true });
   }
 
   function sendQuickMessage(message: string) {
     if (!send(message)) return;
+    sendTyping(false);
     setQuickMessagesOpen(false);
     chatList.current?.scrollToEnd({ animated: true });
   }
@@ -833,7 +837,14 @@ function WatchParty() {
                     style={styles.messages}
                     contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
                     onLayout={typingInChat ? () => chatList.current?.scrollToEnd({ animated: false }) : undefined}
-                    onContentSizeChange={() => chatList.current?.scrollToEnd({ animated: false })}
+                    onScroll={({ nativeEvent }) => {
+                      const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+                      chatAtBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 48;
+                    }}
+                    scrollEventThrottle={100}
+                    onContentSizeChange={() => {
+                      if (chatAtBottom.current) chatList.current?.scrollToEnd({ animated: false });
+                    }}
                   >
                     {!messages.length ? (
                       <View style={styles.chatEmpty}>
@@ -845,7 +856,14 @@ function WatchParty() {
                       const activity = message.kind === 'activity';
                       const ownMessage = !activity && message.accountId === account.session?.account.id;
                       const timestamp = new Date(message.createdAt);
+                      const previousMessage = index > 0 ? visibleMessages[index - 1] : undefined;
                       const previousTimestamp = index > 0 ? new Date(visibleMessages[index - 1].createdAt) : undefined;
+                      const nextMessage = index + 1 < visibleMessages.length ? visibleMessages[index + 1] : undefined;
+                      const nextTimestamp = index + 1 < visibleMessages.length ? new Date(visibleMessages[index + 1].createdAt) : undefined;
+                      const sameSenderGroup = !activity && previousMessage?.kind === 'chat' && previousMessage.accountId === message.accountId &&
+                        !!previousTimestamp && timestamp.getTime() - previousTimestamp.getTime() <= 2 * 60 * 1000;
+                      const nextSameSenderGroup = !activity && nextMessage?.kind === 'chat' && nextMessage.accountId === message.accountId &&
+                        !!nextTimestamp && nextTimestamp.getTime() - timestamp.getTime() <= 2 * 60 * 1000;
                       const showTime = !previousTimestamp ||
                         timestamp.getFullYear() !== previousTimestamp.getFullYear() ||
                         timestamp.getMonth() !== previousTimestamp.getMonth() ||
@@ -855,12 +873,14 @@ function WatchParty() {
                       const time = timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                       if (activity) {
                         return (
-                          <View key={message.id} style={styles.activityMessageRow}>
-                            <View style={styles.activityMessage}>
-                              <Feather name="activity" size={13} color={colors.accent} />
-                              <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
+                          <View key={message.id} style={styles.chatMessageGroup}>
+                            {showTime && <Text style={styles.chatTimestampDivider}>{time}</Text>}
+                            <View style={styles.activityMessageRow}>
+                              <View style={styles.activityMessage}>
+                                <Feather name="activity" size={13} color={colors.accent} />
+                                <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
+                              </View>
                             </View>
-                            {showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
                           </View>
                         );
                       }
@@ -870,37 +890,45 @@ function WatchParty() {
                         ? Math.max(0.5, Math.min(2.5, message.attachment!.width / message.attachment!.height))
                         : 1.5;
                       const chatGifWidth = Math.min(160, 140 * gifAspectRatio);
+                      const groupedBubbleStyle = sameSenderGroup
+                        ? ownMessage
+                          ? nextSameSenderGroup ? styles.chatBubbleOwnGroupMiddle : styles.chatBubbleOwnGroupEnd
+                          : nextSameSenderGroup ? styles.chatBubbleOtherGroupMiddle : styles.chatBubbleOtherGroupEnd
+                        : nextSameSenderGroup
+                          ? ownMessage ? styles.chatBubbleOwnGroupStart : styles.chatBubbleOtherGroupStart
+                          : undefined;
                       const messagePosition = messagePositions.get(message.id) ?? -1;
                       const seenByCount = readReceipts.filter((receipt) => receipt.accountId !== message.accountId &&
                         (messagePositions.get(receipt.lastReadEventId) ?? -1) >= messagePosition).length;
                       return (
-                        <View key={message.id} style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn, reactionPickerMessageId === message.id && styles.chatMessageRowActive]}>
-                          {ownMessage && showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
-                          <View style={[styles.chatMessageBody, ownMessage && styles.chatMessageBodyOwn]}>
-                            {gifMessage ? (
-                              <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
-                                onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
-                                style={[styles.gifMessage, ownMessage && styles.gifMessageOwn]}>
-                                {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
-                                <Image source={{ uri: message.attachment!.url }} contentFit="contain" autoplay
-                                  style={[styles.chatGif, { width: chatGifWidth, height: chatGifWidth / gifAspectRatio }]}
-                                  accessibilityLabel={message.attachment!.title || 'GIF'} />
-                              </Pressable>
-                            ) : (
-                              <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
-                                onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
-                                style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther, emojiMessage && styles.chatEmojiBubble]}>
-                                {!ownMessage && <Text style={styles.chatSender}>{message.nickname}</Text>}
-                                <Text style={[styles.chatMessageText, emojiMessage && styles.chatEmojiText]}>{message.content}</Text>
-                              </Pressable>
-                            )}
+                        <View key={message.id} style={[styles.chatMessageGroup, sameSenderGroup && !showTime && styles.chatMessageGroupContinued]}>
+                          {showTime && <Text style={styles.chatTimestampDivider}>{time}</Text>}
+                          <View style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn, reactionPickerMessageId === message.id && styles.chatMessageRowActive]}>
+                            <View style={[styles.chatMessageBody, ownMessage && styles.chatMessageBodyOwn]}>
+                              {!ownMessage && !sameSenderGroup && <Text style={styles.chatSender}>{message.nickname}</Text>}
+                              <View style={styles.chatMessageLine}>
+                              {gifMessage ? (
+                                <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
+                                  onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
+                                  style={[styles.gifMessage, ownMessage && styles.gifMessageOwn]}>
+                                  <Image source={{ uri: message.attachment!.url }} contentFit="contain" autoplay
+                                    style={[styles.chatGif, { width: chatGifWidth, height: chatGifWidth / gifAspectRatio }]}
+                                    accessibilityLabel={message.attachment!.title || 'GIF'} />
+                                </Pressable>
+                              ) : (
+                                <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
+                                  onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
+                                  style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther, groupedBubbleStyle, emojiMessage && styles.chatEmojiBubble]}>
+                                  <Text style={[styles.chatMessageText, emojiMessage && styles.chatEmojiText]}>{message.content}</Text>
+                                </Pressable>
+                              )}
+                              </View>
                             {!!message.reactions?.length && <AnimatedReactionBar style={[styles.reactionRow, ownMessage && styles.reactionRowOwn]}>
                               {(message.reactions ?? []).map((reaction) => (
-                                <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`${reaction.emoji}, ${reaction.count} cảm xúc`}
+                                <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`Cảm xúc ${reaction.emoji}`}
                                   onPress={() => sendReaction(message.id, reaction.emoji)}
                                   style={[styles.reactionChip, reaction.accountIds.includes(account.session?.account.id ?? '') && styles.reactionChipSelected]}>
                                   <Text style={styles.reactionEmoji}>{reaction.emoji}</Text>
-                                  <Text style={styles.reactionCount}>{reaction.count}</Text>
                                 </Pressable>
                               ))}
                             </AnimatedReactionBar>}
@@ -923,12 +951,17 @@ function WatchParty() {
                                 <Text style={styles.chatReadStatusText}>{seenByCount ? 'Đã xem' : 'Đã gửi'}</Text>
                               </View>
                             )}
+                            </View>
                           </View>
-                          {!ownMessage && showTime && <Text style={styles.chatTimestamp}>{time}</Text>}
                         </View>
                       );
                     })}
                   </ScrollView>
+                  {!!typingUsers.length && <Text numberOfLines={1} style={styles.typingIndicator}>
+                    {typingUsers.length === 1
+                      ? `${typingUsers[0].nickname} đang nhập...`
+                      : `${typingUsers[0].nickname} và ${typingUsers.length - 1} người đang nhập...`}
+                  </Text>}
                   {quickMessagesOpen && !typingInChat && quickMessages.length > 0 && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
                       pointerEvents="box-none"
@@ -948,7 +981,8 @@ function WatchParty() {
                       keyboardAppearance={mode}
                       accessibilityLabel="Tin nhắn"
                       value={draft}
-                      onChangeText={setDraft}
+                      onChangeText={(text) => { setDraft(text); sendTyping(Boolean(text.trim())); }}
+                      onBlur={() => sendTyping(false)}
                       placeholder={'Nhắn tin'}
                       placeholderTextColor={colors.muted}
                       editable={connected}
@@ -960,6 +994,7 @@ function WatchParty() {
                     />
                     <Pressable accessibilityRole="button" accessibilityLabel="Tìm GIF" style={styles.gifButton}
                       disabled={!connected} onPress={() => {
+                        sendTyping(false);
                         gifSheetDragY.setValue(0);
                         setGifQuery('');
                         setGifCategory('trending');
@@ -1200,6 +1235,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatEmptyIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: colors.accentSurface },
   chatEmptyTitle: { color: colors.text, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   chatEmptyHint: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  chatMessageGroup: { gap: 4 },
+  chatMessageGroupContinued: { marginTop: -8 },
   chatMessageRow: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'flex-end', gap: 5 },
   chatMessageRowOwn: { justifyContent: 'flex-end' },
   chatMessageRowActive: { zIndex: 20 },
@@ -1208,16 +1245,22 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatBubble: { maxWidth: '100%', paddingHorizontal: 13, paddingTop: 10, paddingBottom: 8, borderRadius: 16, gap: 4 },
   chatBubbleOther: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
   chatBubbleOwn: { backgroundColor: colors.selected, borderBottomRightRadius: 5 },
+  chatBubbleOtherGroupStart: { borderBottomLeftRadius: 6 },
+  chatBubbleOtherGroupMiddle: { borderTopLeftRadius: 6, borderBottomLeftRadius: 6 },
+  chatBubbleOtherGroupEnd: { borderTopLeftRadius: 6, borderBottomLeftRadius: 16 },
+  chatBubbleOwnGroupStart: { borderBottomRightRadius: 6 },
+  chatBubbleOwnGroupMiddle: { borderTopRightRadius: 6, borderBottomRightRadius: 6 },
+  chatBubbleOwnGroupEnd: { borderTopRightRadius: 6, borderBottomRightRadius: 16 },
   chatEmojiBubble: { padding: 0, backgroundColor: 'transparent', borderRadius: 0 },
-  chatSender: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  chatSender: { color: colors.muted, fontSize: 13, fontWeight: '500' },
+  chatMessageLine: { flexDirection: 'row', alignItems: 'flex-end', gap: 5, maxWidth: '100%' },
   chatMessageText: { color: colors.text, fontSize: 15, lineHeight: 21 },
   chatEmojiText: { fontSize: 32, lineHeight: 40 },
   reactionRow: { minHeight: 24, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   reactionRowOwn: { justifyContent: 'flex-end' },
-  reactionChip: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, borderRadius: 12, backgroundColor: colors.surface },
+  reactionChip: { minHeight: 24, minWidth: 28, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, borderRadius: 12, backgroundColor: colors.surface },
   reactionChipSelected: { backgroundColor: colors.accentSurface },
   reactionEmoji: { fontSize: 12 },
-  reactionCount: { color: colors.text, fontSize: 11, fontWeight: '600' },
   reactionPicker: { position: 'absolute', top: -40, left: 0, zIndex: 30, flexDirection: 'row', gap: 5, padding: 5, borderRadius: 17, backgroundColor: colors.panel },
   reactionPickerOwn: { left: undefined, right: 0 },
   reactionOption: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: 'transparent' },
@@ -1227,7 +1270,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   gifMessage: { maxWidth: '100%', gap: 4 },
   gifMessageOwn: { alignItems: 'flex-end' },
   chatGif: { width: 210, borderRadius: 10 },
-  chatTimestamp: { color: colors.muted, fontSize: 11, paddingBottom: 3 },
+  chatTimestampDivider: { alignSelf: 'center', color: colors.muted, fontSize: 12, paddingVertical: 3 },
+  typingIndicator: { minHeight: 18, paddingHorizontal: 4, paddingBottom: 3, color: colors.muted, fontSize: 11 },
   activityMessageRow: { flexDirection: 'row', alignSelf: 'center', alignItems: 'center', gap: 7 },
   activityMessage: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 13, backgroundColor: colors.surface },
   activityMessageText: { flexShrink: 1, color: colors.muted, fontSize: 12, lineHeight: 18 },
