@@ -47,6 +47,21 @@ export const playerSkin = `
     backdrop-filter: none;
     box-shadow: none;
   }
+  .watch-party-preview-emoji {
+    display: block;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+    color: white;
+    font-size: 30px;
+    line-height: 1.2;
+    text-shadow: none;
+    overflow: visible;
+    -webkit-line-clamp: unset;
+  }
   .watch-party-preview img {
     display: block;
     width: auto;

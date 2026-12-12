@@ -1,5 +1,6 @@
 import { playerIcons, playerSkin } from './playerSkin';
 import { getPlaybackSource, phimFoe, vieFlix, vieFlixPageScript } from './videoSources';
+import { isEmojiOnlyMessage } from './chatUtils';
 
 const { siteUrlPattern, playUrlPattern } = phimFoe;
 
@@ -44,7 +45,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
   if (!source) return 'true;';
   const usesArtPlayer = source === vieFlix;
   const previewData = previews.map(({ id, content, expiresAt, attachment }) => ({
-    id, content, expiresAt,
+    id, content, expiresAt, emojiOnly: isEmojiOnlyMessage(content),
     attachment: attachment?.type === 'gif' ? {
       type: 'gif', previewUrl: attachment.previewUrl, url: attachment.url, title: attachment.title,
       width: attachment.width, height: attachment.height,
@@ -93,14 +94,40 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
             object-fit: contain !important;
           }
           [data-watch-party-player][data-watch-party-vieflix] > .watch-party-control {
-            visibility: visible;
-            opacity: 1;
-            pointer-events: auto;
             z-index: 13;
             background: rgba(0, 0, 0, .5);
             border-radius: 50%;
           }
+          [data-watch-party-vieflix].art-video-player > .watch-party-control {
+            transform: translateY(10px);
+            transition: transform .2s ease, opacity .2s ease, visibility 0s linear .2s;
+          }
+          [data-watch-party-vieflix].art-control-show > .watch-party-control {
+            transform: translateY(0);
+            transition-delay: 0s;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            [data-watch-party-vieflix].art-video-player > .watch-party-control {
+              transform: none;
+              transition: none;
+            }
+          }
+          [data-watch-party-vieflix]:is(.art-control-show, :not(.art-video-player)) > .watch-party-control {
+            visibility: visible;
+            opacity: 1;
+            pointer-events: auto;
+          }
           [data-watch-party-player][data-watch-party-vieflix] > .watch-party-previews { z-index: 11; }
+          [data-watch-party-vieflix] .art-control-setting { display: none !important; }
+          [data-watch-party-vieflix] .art-progress-played { background-color: #ef4444 !important; }
+          [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="enter"] > :is(.art-icon-fullscreenOn, .art-icon-fullscreenWebOn),
+          [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="exit"] > :is(.art-icon-fullscreenOff, .art-icon-fullscreenWebOff) {
+            display: flex !important;
+          }
+          [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="enter"] > :is(.art-icon-fullscreenOff, .art-icon-fullscreenWebOff),
+          [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="exit"] > :is(.art-icon-fullscreenOn, .art-icon-fullscreenWebOn) {
+            display: none !important;
+          }
           [data-watch-party-vieflix] > .watch-party-embed-status {
             position: absolute;
             top: 8px;
@@ -117,6 +144,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         \` + ${JSON.stringify(playerSkin)};
         const icons = ${JSON.stringify(playerIcons)};
         const usesArtPlayer = ${usesArtPlayer};
+        const artFullscreenSelector = '.art-control-fullscreen, .art-control-fullscreenWeb';
         const playerSelector = ${JSON.stringify(source.playerSelector)};
         const videoSelector = ${JSON.stringify(source.videoSelector)};
         const embedSelector = ${JSON.stringify(usesArtPlayer ? vieFlix.embedSelector : '')};
@@ -248,7 +276,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           if (!player) return;
           if (previewList.parentElement !== player) player.append(previewList);
           previewList.style.visibility = landscapeMode && !chatOpen ? 'visible' : 'hidden';
-          for (const { id, content, expiresAt, attachment } of previews) {
+          for (const { id, content, expiresAt, attachment, emojiOnly } of previews) {
             if (previewItems.has(id)) continue;
             const remaining = Math.max(0, expiresAt - Date.now());
             const node = document.createElement('div');
@@ -263,6 +291,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
               node.append(image);
             } else {
               node.textContent = content;
+              if (emojiOnly) node.classList.add('watch-party-preview-emoji');
             }
             node.style.animationDelay = '-' + (5000 - remaining) + 'ms';
             if (remaining) previewList.append(node);
@@ -344,7 +373,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
 
         if (usesArtPlayer) {
           document.addEventListener('click', (event) => {
-            const button = event.target.closest?.('.art-control-fullscreen, .art-control-fullscreenWeb');
+            const button = event.target.closest?.(artFullscreenSelector);
             if (!button || !player?.contains(button)) return;
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -353,8 +382,17 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         }
 
         function updateFullscreenButton(target) {
-          const button = target.querySelector('.vjs-fullscreen-control');
           const mode = landscapeMode ? 'exit' : 'enter';
+          if (usesArtPlayer) {
+            const label = landscapeMode ? 'Thoát toàn màn hình' : 'Toàn màn hình';
+            for (const control of target.querySelectorAll(artFullscreenSelector)) {
+              if (control.dataset.watchPartyFullscreen !== mode) control.dataset.watchPartyFullscreen = mode;
+              if (control.getAttribute('aria-label') !== label) control.setAttribute('aria-label', label);
+            }
+            return;
+          }
+
+          const button = target.querySelector('.vjs-fullscreen-control');
           if (!button || button.dataset.watchPartyFullscreen === mode) return;
           button.dataset.watchPartyFullscreen = mode;
 
@@ -383,10 +421,8 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           }
           if (video) trackPlayback(video);
           if (!target.hasAttribute('data-watch-party-skin')) target.setAttribute('data-watch-party-skin', '');
-          if (!usesArtPlayer) {
-            connectFullscreen(target);
-            updateFullscreenButton(target);
-          }
+          if (!usesArtPlayer) connectFullscreen(target);
+          updateFullscreenButton(target);
           if (target === player) {
             updateChatButton();
             updatePreviews();
