@@ -214,7 +214,7 @@ io.on('connection', (socket) => {
     }).catch((error) => { console.error(error.message); socket.emit('ROOM_ERROR', 'Không vào được phòng.'); });
   });
 
-  onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl }) => {
+  onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl, userAction }) => {
     if (typeof playUrl !== 'string' || playUrl.length > 1500) return;
     const isPhimFoe = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[a-zA-Z0-9_-]+(?:\?[^#\s]*)?$/.test(playUrl);
     const isVieFlix = /^https:\/\/(?:www\.)?vieflix\.pro\/phim\/([a-z0-9-]+)\/(?!trailer(?:[/?]|$))[a-z0-9-]+\/?(?:\?[^#\s]*)?$/.exec(playUrl);
@@ -234,10 +234,16 @@ io.on('connection', (socket) => {
     room.leaderId = socket.id;
     socket.emit('SYNC_COMMAND', snapshot(room, socket.id));
     socket.to(room.id).emit('SYNC_COMMAND', snapshot(room, null));
-    await saveEvent(socket, room, 'activity', content, { episodeUrl: nextUrl.pathname + nextUrl.search, position: 0 });
+    if (userAction === true) {
+      await saveEvent(socket, room, 'activity', content, { episodeUrl: nextUrl.pathname + nextUrl.search, position: 0 });
+    }
+  });
+  onActiveRoom(socket, 'LEAVE_ROOM', async (room) => {
+    await saveEvent(socket, room, 'activity', 'đã rời phòng');
   });
   onActiveRoom(socket, 'PLAYER_EVENT', async (room, payload) => {
     if (!['PLAY', 'PAUSE', 'SEEK'].includes(payload.type) || !validPlayback(payload) ||
+      payload.userAction !== true ||
       (room.playback.episodeUrl && room.playback.episodeUrl !== payload.episodeUrl)) return;
     await savePlayback(room, payload);
     room.leaderId = socket.id;

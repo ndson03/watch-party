@@ -169,19 +169,59 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         const trackedVideos = new WeakSet();
         let remotePlayback;
         let expectedPaused;
-        let expectedSeek;
+        let expectedPausedUntil = 0;
+        let pendingUserPlaybackAction;
+        let userSeekPending = false;
+        let userSeekTimer;
         const requestedUrl = new URL(${JSON.stringify(playUrl)});
         const requestedEpisode = requestedUrl.pathname + requestedUrl.search;
         let lastEpisodeUrl = requestedEpisode;
+        let pendingUserEpisodeUntil = 0;
 
         function reportEpisodeChange() {
           const episodeUrl = location.pathname + location.search;
           const url = location.href.split('#')[0];
           if (episodeUrl === lastEpisodeUrl || !${source.playUrlPattern}.test(url)) return;
           lastEpisodeUrl = episodeUrl;
-          expectedPaused = expectedSeek = undefined;
-          window.ReactNativeWebView.postMessage('party-episode:' + url);
+          expectedPaused = undefined;
+          expectedPausedUntil = 0;
+          pendingUserPlaybackAction = undefined;
+          userSeekPending = false;
+          clearTimeout(userSeekTimer);
+          const userAction = pendingUserEpisodeUntil >= performance.now();
+          pendingUserEpisodeUntil = 0;
+          window.ReactNativeWebView.postMessage('party-episode:' + JSON.stringify({ url, userAction }));
         }
+
+        function markUserEpisodeAction(event) {
+          const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+          if (!target) return;
+          const link = target.closest('a[href]');
+          if (link && ${source.playUrlPattern}.test(link.href.split('#')[0])) {
+            const url = link.href.split('#')[0];
+            if (url !== location.href.split('#')[0]) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              window.ReactNativeWebView.postMessage('party-episode:' + JSON.stringify({ url, userAction: true }));
+            }
+            return;
+          }
+          const watchButton = target.closest('button[title="Xem"]');
+          const episodeId = watchButton?.parentElement?.querySelector('select')?.value;
+          if (episodeId) {
+            const url = new URL('/watch/' + encodeURIComponent(episodeId), location.origin).href;
+            if (${source.playUrlPattern}.test(url)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              window.ReactNativeWebView.postMessage('party-episode:' + JSON.stringify({ url, userAction: true }));
+              return;
+            }
+          }
+          if (target.closest('[data-episode-id], [data-episode-url], [data-episode], .art-episodes-item, .episode-item, .episode-link, button[title="Xem"]')) {
+            pendingUserEpisodeUntil = performance.now() + 3000;
+          }
+        }
+        document.addEventListener('click', markUserEpisodeAction, true);
 
         const originalPushState = history.pushState;
         history.pushState = function(...args) {
@@ -194,7 +234,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         setInterval(reportEpisodeChange, 500);
         reportEpisodeChange();
 
-        function sendPlayback(video, type) {
+        function sendPlayback(video, type, userAction = false) {
           if (video !== player?.querySelector(videoSelector) || !Number.isFinite(video.currentTime)) return;
           if (usesArtPlayer && location.pathname + location.search !== requestedEpisode) {
             reportEpisodeChange();
@@ -202,8 +242,35 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           }
           window.ReactNativeWebView.postMessage('party-playback:' + JSON.stringify({
             type, currentTime: video.currentTime, isPlaying: !video.paused,
+            ...(userAction ? { userAction: true } : {}),
             episodeUrl: location.pathname + location.search,
           }));
+        }
+
+        function markUserPlaybackAction(event) {
+          const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+          if (!target || !player?.contains(target)) return;
+          const seekControl = target.closest('.vjs-progress-control, .art-control-progress, .art-progress');
+          const toggleControl = target.closest('.vjs-play-control, .art-control-playAndPause, video.vjs-tech, video.art-video');
+          if (!seekControl && !toggleControl) return;
+          pendingUserPlaybackAction = {
+            type: seekControl ? 'SEEK' : 'TOGGLE',
+            expiresAt: performance.now() + (seekControl ? 10000 : 1800),
+          };
+        }
+
+        document.addEventListener('pointerdown', markUserPlaybackAction, true);
+        document.addEventListener('click', markUserPlaybackAction, true);
+
+        function consumeUserPlaybackAction(type) {
+          const pending = pendingUserPlaybackAction;
+          if (!pending || pending.expiresAt < performance.now()) {
+            pendingUserPlaybackAction = undefined;
+            return false;
+          }
+          const matches = pending.type === 'SEEK' ? type === 'SEEK' : type === 'PLAY' || type === 'PAUSE';
+          if (matches) pendingUserPlaybackAction = undefined;
+          return matches;
         }
 
         function applyPlayback(video) {
@@ -211,12 +278,18 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           const state = remotePlayback;
           remotePlayback = undefined;
           if (state.episodeUrl !== location.pathname + location.search) return;
-          if (Math.abs(video.currentTime - state.currentTime) > (state.heartbeat ? 1.5 : 0.15)) {
-            expectedSeek = Number.isFinite(video.duration) ? Math.min(state.currentTime, video.duration) : state.currentTime;
-            video.currentTime = expectedSeek;
+          const elapsed = state.isPlaying && Number.isFinite(state.receivedAt)
+            ? Math.min(10, Math.max(0, (Date.now() - state.receivedAt) / 1000)) : 0;
+          const targetTime = state.currentTime + elapsed;
+          const drift = Math.abs(video.currentTime - targetTime);
+          const seekThreshold = state.heartbeat ? (state.isPlaying ? 1.25 : 0.2) : 0.35;
+          if (drift > seekThreshold) {
+            const seekTo = Number.isFinite(video.duration) ? Math.min(targetTime, video.duration) : targetTime;
+            video.currentTime = seekTo;
           }
           if (video.paused !== !state.isPlaying) {
             expectedPaused = !state.isPlaying;
+            expectedPausedUntil = performance.now() + 2000;
             if (state.isPlaying) {
               video.play()?.catch(() => { if (expectedPaused === false) expectedPaused = undefined; });
             } else {
@@ -235,17 +308,31 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           trackedVideos.add(video);
           for (const type of ['play', 'pause']) {
             video.addEventListener(type, () => {
-              if ((type === 'pause') === expectedPaused) {
+              const action = type.toUpperCase();
+              if (consumeUserPlaybackAction(action)) {
+                expectedPaused = undefined;
+                sendPlayback(video, action, true);
+                return;
+              }
+              if (expectedPausedUntil >= performance.now() && (type === 'pause') === expectedPaused) {
                 expectedPaused = undefined;
                 return;
               }
-              if (!video.ended) sendPlayback(video, type.toUpperCase());
+              if (expectedPausedUntil < performance.now()) expectedPaused = undefined;
             });
           }
           video.addEventListener('seeked', () => {
-            const remoteSeek = expectedSeek !== undefined && Math.abs(video.currentTime - expectedSeek) < 0.5;
-            expectedSeek = undefined;
-            if (!remoteSeek) sendPlayback(video, 'SEEK');
+            if (consumeUserPlaybackAction('SEEK')) userSeekPending = true;
+            if (userSeekPending) {
+              clearTimeout(userSeekTimer);
+              userSeekTimer = setTimeout(() => {
+                userSeekPending = false;
+                if (video === player?.querySelector(videoSelector)) sendPlayback(video, 'SEEK', true);
+              }, 220);
+            }
+            if (userSeekPending) {
+              return;
+            }
           });
           video.addEventListener('loadedmetadata', () => applyPlayback(video));
           video.addEventListener('ended', () => {

@@ -114,6 +114,7 @@ function WatchParty() {
   const quickMessageStorageKey = account.session ? `watch-party-quick-messages-${account.session.account.id}` : undefined;
   const [roomId, setRoomId] = useState<string>();
   const [pendingPlayUrl, setPendingPlayUrl] = useState<string>();
+  const pendingPlayUserAction = useRef(false);
   const [draft, setDraft] = useState('');
   const hasDraft = Boolean(draft.trim());
   const [sendButtonProgress] = useState(() => new Animated.Value(0));
@@ -193,7 +194,7 @@ function WatchParty() {
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
-  const { messages, unread, previews, readReceipts, typingUsers, presence, connected, error: roomError, send, sendGif, sendReaction, sendTyping, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen), account.session?.account.id, account.session?.account.nickname);
+  const { messages, unread, previews, readReceipts, typingUsers, presence, connected, error: roomError, send, sendGif, sendReaction, sendTyping, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode, leaveRoom } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen), account.session?.account.id, account.session?.account.nickname);
   const messagePositions = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages]);
   const lastOwnMessageId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'chat' && message.accountId === account.session?.account.id)?.id,
     [messages, account.session?.account.id]);
@@ -356,10 +357,10 @@ function WatchParty() {
       });
   }, [account.session?.token, activeGifCacheKey, gifHasMore, gifLoading, gifPickerVisible, gifPlatform, gifRequestQuery, gifResults, gifTrendingRequest]);
 
-  function selectPartyUrl(url: string) {
+  function selectPartyUrl(url: string, userAction = false) {
     if (!playbackSource || getPlaybackSource(url) !== playbackSource || url === partyUrl || url === requestedPartyUrl.current) return;
     requestedPartyUrl.current = url;
-    selectEpisode(url);
+    selectEpisode(url, userAction);
   }
 
   useEffect(() => {
@@ -453,7 +454,9 @@ function WatchParty() {
 
   useEffect(() => {
     if (!roomId || !pendingPlayUrl) return;
-    selectEpisode(pendingPlayUrl);
+    const userAction = pendingPlayUserAction.current;
+    pendingPlayUserAction.current = false;
+    selectEpisode(pendingPlayUrl, userAction);
     setPendingPlayUrl(undefined);
   }, [roomId, pendingPlayUrl, selectEpisode]);
 
@@ -580,11 +583,12 @@ function WatchParty() {
     return () => subscription.remove();
   }, [party, expanded, chatOpen, changeOrientation]);
 
-  function openPlaybackPage(url: string) {
+  function openPlaybackPage(url: string, userAction = false) {
     if (tab !== 'Browser' || getPlaybackSource(url) !== vieFlix) return;
     if (roomId) {
-      selectEpisode(url);
+      selectEpisode(url, userAction);
     } else {
+      pendingPlayUserAction.current = userAction;
       setPendingPlayUrl(url);
     }
     setTab('Party');
@@ -627,7 +631,7 @@ function WatchParty() {
     if (!roomId) return;
     Alert.alert('Thoát phòng?', 'Bạn sẽ rời phiên xem chung hiện tại.', [
       { text: 'Hủy', style: 'cancel' },
-      { text: 'Thoát phòng', style: 'destructive', onPress: () => switchRoom() },
+      { text: 'Thoát phòng', style: 'destructive', onPress: async () => { await leaveRoom(); switchRoom(); } },
     ]);
   }
 
@@ -682,11 +686,17 @@ function WatchParty() {
                   if (!isTopFrame) return true;
                   const nextUrl = url.split('#')[0];
                   if (getPlaybackSource(nextUrl) !== vieFlix) return true;
-                  openPlaybackPage(nextUrl);
+                  openPlaybackPage(nextUrl, false);
                   return false;
                 }}
                 onMessage={({ nativeEvent }) => {
-                  if (vieFlix.siteUrlPattern.test(nativeEvent.url)) openPlaybackPage(nativeEvent.data);
+                  if (!vieFlix.siteUrlPattern.test(nativeEvent.url)) return;
+                  try {
+                    const selection = JSON.parse(nativeEvent.data);
+                    if (typeof selection?.url === 'string') openPlaybackPage(selection.url, selection.userAction === true);
+                  } catch {
+                    openPlaybackPage(nativeEvent.data, false);
+                  }
                 }}
                 renderError={(_domain, code, description) => renderPageError(code, description, () => browserView.current?.reload())}
               />
@@ -724,13 +734,10 @@ function WatchParty() {
                   onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
                     const nextUrl = url.split('#')[0];
                     if (isTopFrame && getPlaybackSource(nextUrl) === playbackSource && nextUrl !== partyUrl) {
-                      selectPartyUrl(nextUrl);
+                      selectPartyUrl(nextUrl, false);
                       return false;
                     }
                     return true;
-                  }}
-                  onNavigationStateChange={({ url }) => {
-                    selectPartyUrl(url.split('#')[0]);
                   }}
                   onLoadStart={() => {
                     setPlayerReady(false);
@@ -745,13 +752,19 @@ function WatchParty() {
                   onMessage={({ nativeEvent }) => {
                     if (!playbackSource?.siteUrlPattern.test(nativeEvent.url)) return;
                     if (nativeEvent.data.startsWith('party-episode:') && inPlayback) {
-                      const nextUrl = nativeEvent.data.slice('party-episode:'.length);
-                      selectPartyUrl(nextUrl);
+                      const payload = nativeEvent.data.slice('party-episode:'.length);
+                      try {
+                        const episode = JSON.parse(payload);
+                        if (typeof episode?.url === 'string') selectPartyUrl(episode.url, episode.userAction === true);
+                      } catch {
+                        selectPartyUrl(payload, false);
+                      }
                     }
                     if (nativeEvent.data.startsWith('party-playback:') && inPlayback) {
                       try {
                         const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));
                         if (['PLAY', 'PAUSE', 'SEEK', 'HEARTBEAT'].includes(event?.type) &&
+                          (event.type === 'HEARTBEAT' || event.userAction === true) &&
                           Number.isFinite(event.currentTime) && event.currentTime >= 0 &&
                           typeof event.isPlaying === 'boolean' && typeof event.episodeUrl === 'string') {
                           sendPlayback(event);
@@ -825,13 +838,13 @@ function WatchParty() {
                             accessibilityLabel={showActivityLogs ? 'Chỉ hiển thị tin nhắn' : 'Hiển thị cả nhật ký hoạt động'}
                             style={[styles.chatFilter, !showActivityLogs && styles.chatFilterActive]}
                             onPress={() => setShowActivityLogs((show) => !show)}>
-                            <Feather name={showActivityLogs ? 'list' : 'message-circle'} size={14} color={showActivityLogs ? colors.muted : colors.accent} />
+                            <Feather name={showActivityLogs ? 'list' : 'message-circle'} size={17} color={showActivityLogs ? colors.muted : colors.accent} />
                           </Pressable>
                           <Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ mã phòng" style={styles.chatAction} onPress={() => { void shareRoom(roomId); }}>
-                            <Feather name="share-2" size={15} color={colors.muted} />
+                            <Feather name="share-2" size={17} color={colors.muted} />
                           </Pressable>
                           <Pressable accessibilityRole="button" accessibilityLabel="Thoát phòng" style={styles.chatAction} onPress={confirmLeaveRoom}>
-                            <Feather name="log-out" size={15} color={colors.muted} />
+                            <Feather name="log-out" size={17} color={colors.muted} />
                           </Pressable>
                         </>
                       )}
@@ -1196,8 +1209,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatHeader: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginBottom: 7 },
   chatHeadingGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
   chatRoomDetails: { flex: 1, minWidth: 0 },
-  chatAction: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
-  chatFilter: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
+  chatAction: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
+  chatFilter: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
   chatFilterActive: { backgroundColor: 'transparent' },
   chatSend: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
   chatSendIcon: { transform: [{ rotate: '45deg' }] },
@@ -1210,14 +1223,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatStatusText: { color: colors.muted, fontSize: 10 },
   chatConnectionHint: { color: colors.muted, fontSize: 13, marginBottom: 8 },
   quickMessagesOverlay: { position: 'absolute', right: 12, maxWidth: '88%', height: 42, zIndex: 5, overflow: 'visible', alignSelf: 'flex-end' },
-  quickMessagesContent: { flexGrow: 0, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 21, backgroundColor: colors.panel },
+  quickMessagesContent: { flexGrow: 0, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 21, backgroundColor: colors.popup },
   quickMessageChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: 'transparent' },
   quickMessageDisabled: { opacity: 0.45 },
   quickMessageText: { color: colors.accent, fontSize: 14, fontWeight: '600' },
   gifButton: { minWidth: 34, height: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 7, backgroundColor: colors.surface },
   gifButtonText: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
   gifModalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'transparent' },
-  gifSheet: { position: 'absolute', zIndex: 10, elevation: 10, padding: 10, paddingBottom: 0, borderRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, backgroundColor: colors.panel },
+  gifSheet: { position: 'absolute', zIndex: 10, elevation: 10, padding: 10, paddingBottom: 0, borderRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, backgroundColor: colors.popup },
   gifSheetLandscape: { position: 'absolute', top: undefined, bottom: 0, left: 0, right: 0, height: '83%', borderTopLeftRadius: 36, borderTopRightRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   gifDragHandleArea: { position: 'absolute', top: -7, left: 0, right: 0, height: 16, alignItems: 'center', justifyContent: 'center', zIndex: 20 },
   gifDragHandle: { width: 80, height: 4, borderRadius: 2, opacity: 0.82 },
@@ -1274,7 +1287,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   reactionChip: { minHeight: 24, minWidth: 28, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, borderRadius: 12, backgroundColor: colors.surface },
   reactionChipSelected: { backgroundColor: colors.accentSurface },
   reactionEmoji: { fontSize: 12 },
-  reactionPicker: { position: 'absolute', top: -40, left: 0, zIndex: 30, flexDirection: 'row', gap: 5, padding: 5, borderRadius: 17, backgroundColor: colors.panel },
+  reactionPicker: { position: 'absolute', top: -40, left: 0, zIndex: 30, flexDirection: 'row', gap: 5, padding: 5, borderRadius: 17, backgroundColor: colors.popup },
   reactionPickerOwn: { left: undefined, right: 0 },
   reactionOption: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: 'transparent' },
   reactionOptionText: { fontSize: 17 },

@@ -5,8 +5,8 @@ import { serverUrl, type ChatReaction, type ChatReadReceipt, type GifAttachment,
 
 type ChatMessage = RoomEvent;
 
-export type PlaybackState = { currentTime: number; isPlaying: boolean; episodeUrl: string; selectionVersion?: number };
-type PlaybackEvent = PlaybackState & { type: 'PLAY' | 'PAUSE' | 'SEEK' | 'HEARTBEAT' };
+export type PlaybackState = { currentTime: number; isPlaying: boolean; episodeUrl: string; selectionVersion?: number; updatedAt?: number; receivedAt?: number };
+type PlaybackEvent = PlaybackState & ({ type: 'HEARTBEAT' } | { type: 'PLAY' | 'PAUSE' | 'SEEK'; userAction: true });
 
 function clientMessageId() {
   return `c${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
@@ -31,7 +31,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   const socket = useRef<Socket | null>(null);
   const visible = useRef(chatVisible);
   const leader = useRef(false);
-  const pendingEpisode = useRef<string | undefined>(undefined);
+  const pendingEpisode = useRef<{ playUrl: string; userAction: boolean } | undefined>(undefined);
   const [playback, setPlayback] = useState<(PlaybackState & { heartbeat: boolean })>();
   const [connected, setConnected] = useState(false);
   const [presence, setPresence] = useState<RoomPresence>();
@@ -111,7 +111,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
         setSourceVersion(typeof state.selectionVersion === 'number' ? state.selectionVersion : (current) => current + 1);
       }
       if (state.episodeUrl && Number.isFinite(state.currentTime) && typeof state.isPlaying === 'boolean') {
-        setPlayback({ ...state, heartbeat });
+        setPlayback({ ...state, heartbeat, receivedAt: Date.now() });
       } else if (!heartbeat) setPlayback(undefined);
     }
     connection.on('ROOM_STATE', (state: PlaybackState & { roomId: string; isLeader: boolean }) => {
@@ -122,7 +122,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
       const pending = pendingEpisode.current;
       if (pending) {
         pendingEpisode.current = undefined;
-        connection.emit('SELECT_EPISODE', { playUrl: pending });
+        connection.emit('SELECT_EPISODE', pending);
       }
     });
     connection.on('LEADER_ASSIGNED', (state: { isLeader: boolean }) => { leader.current = state.isLeader; });
@@ -265,25 +265,38 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     if (event.type === 'HEARTBEAT') {
       if (leader.current) socket.current.emit('HEARTBEAT', event);
     } else {
+      if (event.userAction !== true) return;
       leader.current = true;
       setPlayback(undefined);
       socket.current.emit('PLAYER_EVENT', event);
     }
   }
 
-  function selectEpisode(playUrl: string) {
-    pendingEpisode.current = playUrl;
+  function selectEpisode(playUrl: string, userAction = true) {
+    pendingEpisode.current = { playUrl, userAction };
     setSelectedSource(playUrl);
     setSourceVersion((current) => current + 1);
     if (!connected || !socket.current?.connected) return true;
     leader.current = true;
     setPlayback(undefined);
-    socket.current.emit('SELECT_EPISODE', { playUrl });
+    socket.current.emit('SELECT_EPISODE', { playUrl, userAction });
     pendingEpisode.current = undefined;
     return true;
   }
 
+  function leaveRoom() {
+    const connection = socket.current;
+    if (!roomId || !connection?.connected) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const timeout = setTimeout(resolve, 1000);
+      connection.emit('LEAVE_ROOM', {}, () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+  }
+
   const activeRoom = Boolean(roomId && socketRoomId === roomId);
   return { ...chat, readReceipts, typingUsers, presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, sendGif, sendReaction, sendTyping, dismissPreview,
-    playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode };
+    playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode, leaveRoom };
 }

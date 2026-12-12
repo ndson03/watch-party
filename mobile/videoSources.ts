@@ -42,6 +42,10 @@ const vieFlixPageStyles = `
     display: none !important;
   }
 
+  button[aria-label="Bình luận"] {
+    display: none !important;
+  }
+
   ${mobileNav} > :not(${scrollToTop}, :has(${scrollToTop})) {
     display: none !important;
   }
@@ -121,7 +125,7 @@ export const vieFlixPageScript = `
     updatePageChrome(css);
 
     const candidates = 'button, a, h1.sr-only';
-    const hiddenLabels = new Set(['vieflix', 'thông báo', 'chia sẻ', 'cộng đồng']);
+    const hiddenLabels = new Set(['vieflix', 'thông báo', 'chia sẻ', 'bình luận', 'yêu thích', 'cộng đồng']);
     const hideByLabel = (element) => {
       const label = element.textContent.trim().toLowerCase();
       if (label === 'đăng nhập' || label === 'đăng ký') {
@@ -133,7 +137,20 @@ export const vieFlixPageScript = `
         element.setAttribute('data-watch-party-hidden', '');
       }
     };
+    const hiddenActionSelector = ${JSON.stringify(shareButton + ', button[title="Bình luận"], button[aria-label="Bình luận"], button[title="Thêm vào yêu thích"]')};
+    const hideActionSpace = () => {
+      const actions = Array.from(document.querySelectorAll(hiddenActionSelector));
+      for (const action of actions) action.setAttribute('data-watch-party-hidden', '');
+      for (const action of actions) {
+        let parent = action.parentElement;
+        for (let depth = 0; parent && parent !== document.body && depth < 4; depth++, parent = parent.parentElement) {
+          if (parent.querySelector('button:not([data-watch-party-hidden]), a:not([data-watch-party-hidden]), [role="button"]:not([data-watch-party-hidden])')) break;
+          parent.setAttribute('data-watch-party-hidden', '');
+        }
+      }
+    };
     document.querySelectorAll(candidates).forEach(hideByLabel);
+    hideActionSpace();
     const observer = new MutationObserver((records) => {
       updatePageChrome();
       for (const record of records) {
@@ -146,6 +163,7 @@ export const vieFlixPageScript = `
           node.querySelectorAll(candidates).forEach(hideByLabel);
         }
       }
+      hideActionSpace();
     });
     observer.observe(document, { childList: true, subtree: true, characterData: true });
   })();
@@ -159,22 +177,32 @@ export const vieFlixBrowserScript = vieFlixPageScript + `
     const style = document.createElement('style');
     style.textContent = 'body { padding-bottom: 76px !important; }';
     document.head.append(style);
+    let pendingUserEpisodeUntil = 0;
 
     document.addEventListener('click', (event) => {
-      const link = event.target.closest?.('a[href]');
-      if (!link) return;
-      const url = link.href.split('#')[0];
-      if (!${vieFlix.playUrlPattern}.test(url)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      window.ReactNativeWebView.postMessage(url);
+      const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+      if (!target) return;
+      const link = target.closest('a[href]');
+      if (link) {
+        const url = link.href.split('#')[0];
+        if (!${vieFlix.playUrlPattern}.test(url)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        window.ReactNativeWebView.postMessage(JSON.stringify({ url, userAction: true }));
+        return;
+      }
+      if (target.closest('[data-episode-id], [data-episode-url], [data-episode], .art-episodes-item, .episode-item, .episode-link')) {
+        pendingUserEpisodeUntil = performance.now() + 3000;
+      }
     }, true);
 
     // Next.js can also open an episode through its router without a page load.
     const openRoutedEpisode = () => {
       const url = location.href.split('#')[0];
       if (!${vieFlix.playUrlPattern}.test(url)) return;
-      window.ReactNativeWebView.postMessage(url);
+      const userAction = pendingUserEpisodeUntil >= performance.now();
+      pendingUserEpisodeUntil = 0;
+      window.ReactNativeWebView.postMessage(JSON.stringify({ url, userAction }));
       location.replace(location.pathname.replace(/\\/[^/]+\\/?$/, ''));
       clearInterval(routeCheck);
     };
