@@ -221,11 +221,10 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   }
 
   return (
-    <View style={[styles.screen, styles.profileContent]}>
+    <View style={[styles.screen, account.restoring ? styles.accountRestoring : styles.profileContent]}>
       {account.restoring ? (
         <View style={styles.loadingCard}>
-          <ActivityIndicator size="small" color={colors.accent} />
-          <Text style={styles.muted}>Đang khôi phục tài khoản…</Text>
+          <ActivityIndicator accessibilityLabel="Đang tải tài khoản" size="large" color={colors.accent} />
         </View>
       ) : account.session ? (
         <>
@@ -563,15 +562,16 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  themeToggle: { width: 52, height: 32, justifyContent: 'center', paddingLeft: 3, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  themeToggle: { width: 52, height: 32, justifyContent: 'center', paddingLeft: 3, borderRadius: 16, backgroundColor: colors.surface },
   themeThumb: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
   authHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   screen: { flex: 1 },
+  accountRestoring: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   partyContent: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 32, gap: 16 },
   profileContent: { paddingHorizontal: 16, paddingTop: 22, gap: 18 },
   profileList: { flex: 1, minHeight: 0 },
   profileListContent: { gap: 12 },
-  quickSettingsCard: { padding: 14, gap: 11, borderRadius: 16, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  quickSettingsCard: { padding: 14, gap: 11, borderRadius: 16, backgroundColor: colors.panel },
   quickSettingsHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   quickSettingsTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
   quickSettingsInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -582,10 +582,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   quickSettingsChipText: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   muted: { color: colors.muted },
   partyHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 2, paddingBottom: 2 },
-  partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border },
+  partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface },
   partyHeaderCopy: { flex: 1, gap: 3 },
   partyTitle: { color: colors.text, fontSize: 21, fontWeight: '700' },
-  loginGate: { alignItems: 'center', gap: 12, padding: 22, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  loginGate: { alignItems: 'center', gap: 12, padding: 22, borderRadius: 20, backgroundColor: colors.panel },
   partyButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14, borderRadius: 13, backgroundColor: colors.surface },
   partyButtonPrimary: { backgroundColor: colors.accent },
   partyButtonDanger: { backgroundColor: colors.dangerSurface },
@@ -593,32 +593,32 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   partyButtonText: { color: colors.text, fontSize: 13, fontWeight: '600' },
   partyButtonTextPrimary: { color: colors.onAccent, fontWeight: '700' },
   partyButtonTextDanger: { color: colors.danger },
-  activePartyCard: { padding: 16, gap: 13, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  activePartyCard: { padding: 16, gap: 13, borderRadius: 20, backgroundColor: colors.panel },
   activePartyTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   activeRoomCode: { color: colors.text, fontSize: 17, fontWeight: '800', letterSpacing: 1.5, marginTop: 3 },
-  partyDivider: { height: 1, backgroundColor: colors.border },
+  partyDivider: { height: 0 },
   activeRoomHint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   connectionHint: { color: colors.muted, fontSize: 11, textAlign: 'center' },
   leaveRoomAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 4 },
   leaveRoomText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
-  createRoomCard: { padding: 17, gap: 10, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.selected },
+  createRoomCard: { padding: 17, gap: 10, borderRadius: 20, backgroundColor: colors.panel },
   roomActionTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   createRoomButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 3, borderRadius: 13, backgroundColor: colors.accent },
   createRoomButtonText: { color: colors.onAccent, fontSize: 13, fontWeight: '700' },
-  joinRoomCard: { padding: 17, gap: 12, borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  joinRoomCard: { padding: 17, gap: 12, borderRadius: 20, backgroundColor: colors.panel },
   roomActionHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   roomActionIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
-  codeInputWrap: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
+  codeInputWrap: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen },
   codeInput: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1.1, paddingVertical: 10 },
   codeHint: { color: colors.muted, fontSize: 11, marginTop: -5 },
-  loadingCard: { minHeight: 120, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  loadingCard: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   profileHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 13, padding: 18, borderRadius: 20,
-    backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.panel,
   },
   profileAvatar: {
     width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 18,
-    backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.accentSurface,
   },
   profileIdentity: { flex: 1, minWidth: 0, gap: 3 },
   eyebrow: { color: colors.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
@@ -631,10 +631,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   sectionSubtitle: { color: colors.muted, fontSize: 12, marginTop: 3 },
   countBadge: { minWidth: 30, height: 28, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
   countText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
-  emptyCard: { alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 26, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  emptyCard: { alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 26, borderRadius: 18, backgroundColor: colors.panel },
   emptyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: colors.accentSurface },
   emptyTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  roomCard: { padding: 14, gap: 14, borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
+  roomCard: { padding: 14, gap: 14, borderRadius: 18, backgroundColor: colors.panel },
   roomTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   roomAvatar: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.accentSurface },
   roomIdentity: { flex: 1, gap: 3 },
@@ -668,7 +668,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   eventGif: { maxWidth: '100%', borderRadius: 10, backgroundColor: colors.surface },
   eventSender: { color: colors.accent, fontWeight: '700' },
   eventTime: { color: colors.muted, fontSize: 10 },
-  authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.selected },
+  authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel },
   authIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface },
   authTitle: { color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 3 },
   authSubtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginBottom: 2 },
@@ -678,13 +678,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   authSwitchText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   authSwitchTextSelected: { color: colors.text },
   fieldLabel: { color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 3 },
-  inputWrap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen, borderWidth: 1, borderColor: colors.border },
+  inputWrap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.screen },
   authInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 10 },
   passwordVisibilityButton: { minWidth: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   passwordHint: { color: colors.danger, fontSize: 11, marginTop: -4 },
   submitAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 5, borderRadius: 14, backgroundColor: colors.accent },
   submitDisabled: { opacity: 0.48 },
   submitText: { color: colors.onAccent, fontSize: 14, fontWeight: '700' },
-  errorNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, backgroundColor: colors.dangerSurface, borderWidth: 1, borderColor: colors.border },
+  errorNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, backgroundColor: colors.dangerSurface },
   errorText: { flex: 1, color: colors.danger, fontSize: 12, lineHeight: 17 },
 });
