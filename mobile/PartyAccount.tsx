@@ -137,7 +137,7 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
       variant === 'danger' && styles.partyButtonDanger,
       disabled && styles.partyButtonDisabled,
     ]}>
-      <Feather name={icon} size={16} color={variant === 'primary' ? colors.onAccent : variant === 'danger' ? colors.danger : colors.accent} />
+      <Feather name={icon} size={16} color={variant === 'primary' ? colors.onBrand : variant === 'danger' ? colors.danger : colors.accent} />
       <Text style={[styles.partyButtonText, variant === 'primary' && styles.partyButtonTextPrimary, variant === 'danger' && styles.partyButtonTextDanger]}>{label}</Text>
     </Pressable>
   );
@@ -239,12 +239,12 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
     <View style={[styles.screen, account.restoring ? styles.accountRestoring : styles.profileContent]}>
       {account.restoring ? (
         <View style={styles.loadingCard}>
-          <ActivityIndicator accessibilityLabel="Đang tải tài khoản" size="large" color={colors.accent} />
+          <ActivityIndicator accessibilityLabel="Đang tải tài khoản" size="large" color={colors.loading} />
         </View>
       ) : account.session ? (
         <>
           <View style={styles.profileHeader}>
-            <View style={styles.profileAvatar}><Feather name="user" size={25} color={colors.accent} /></View>
+            <View style={styles.profileAvatar}><Feather name="user" size={25} color={colors.brand} /></View>
             <View style={styles.profileIdentity}>
               <Text numberOfLines={1} style={styles.profileName}>{account.session.account.nickname}</Text>
               <Text numberOfLines={1} style={styles.handle}>@{account.session.account.username}</Text>
@@ -282,7 +282,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
               </View>
               <ScrollView style={styles.profileList} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.historyMessages, { paddingBottom: bottomInset + 12 }]}>
                 {selected.loading ? (
-                  <View style={styles.historyLoading}><ActivityIndicator size="large" color={colors.accent} /></View>
+                  <View style={styles.historyLoading}><ActivityIndicator size="large" color={colors.loading} /></View>
                 ) : error ? null : !selected.events.length ? (
                   <View style={styles.emptyCard}>
                     <Feather name="message-circle" size={22} color={colors.muted} />
@@ -360,7 +360,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                   <Pressable accessibilityRole="button" accessibilityLabel="Thêm tin nhắn nhanh"
                     disabled={!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())}
                     onPress={addQuickMessage} style={[styles.quickSettingsAdd, (!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())) && styles.partyButtonDisabled]}>
-                    <Feather name="plus" size={17} color={colors.onAccent} />
+                    <Feather name="plus" size={17} color={colors.onBrand} />
                   </Pressable>
                 </View>
                 <View style={styles.quickSettingsList}>
@@ -383,7 +383,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
               </View>
               <ScrollView style={styles.profileList} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}>
                 {loadingRooms ? (
-                  <View style={styles.emptyCard}><ActivityIndicator size="small" color={colors.accent} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
+                  <View style={styles.emptyCard}><ActivityIndicator size="small" color={colors.loading} /><Text style={styles.muted}>Đang tải danh sách phòng…</Text></View>
                 ) : !rooms.length ? (
                   <View style={styles.emptyCard}>
                     <View style={styles.emptyIcon}><Feather name="users" size={22} color={colors.accent} /></View>
@@ -421,7 +421,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                         ) : !closed && (
                           <Pressable accessibilityRole="button" onPress={() => onJoin(room.id)} style={styles.primaryAction}>
                             <Text style={styles.primaryActionText}>Vào phòng</Text>
-                            <Feather name="arrow-up-right" size={15} color={colors.onAccent} />
+                            <Feather name="arrow-up-right" size={15} color={colors.onBrand} />
                           </Pressable>
                         )}
                       </View>
@@ -436,7 +436,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
         <ScrollView {...scrollProps} style={styles.profileList} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
           <View style={styles.authCard}>
             <View style={styles.authHeader}>
-              <View style={styles.authIcon}><Feather name="user" size={24} color={colors.accent} /></View>
+              <View style={styles.authIcon}><Feather name="user" size={24} color={colors.brand} /></View>
               <ThemeToggle />
             </View>
             <Text style={styles.authTitle}>{registering ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</Text>
@@ -471,9 +471,9 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             </View>
             {passwordTooShort && <Text style={styles.passwordHint}>Mật khẩu cần ít nhất 6 ký tự.</Text>}
             <Pressable accessibilityRole="button" disabled={submitDisabled} onPress={() => void submit()} style={[styles.submitAction, submitDisabled && styles.submitDisabled]}>
-              {busy && <ActivityIndicator size="small" color={colors.onAccent} />}
+              {busy && <ActivityIndicator size="small" color={colors.loadingOnBrand} />}
               <Text style={styles.submitText}>{busy ? 'Đang xử lý…' : registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
-              {!busy && <Feather name="arrow-right" size={17} color={colors.onAccent} />}
+              {!busy && <Feather name="arrow-right" size={17} color={colors.onBrand} />}
             </Pressable>
           </View>
         </ScrollView>
@@ -510,7 +510,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
   return (
     <ScrollView {...scrollProps} style={styles.screen} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.partyContent, { paddingBottom: bottomInset + 16 }]} keyboardShouldPersistTaps="handled">
       <View style={styles.partyHeader}>
-        <View style={styles.partyHeaderIcon}><Feather name="film" size={23} color={colors.accent} /></View>
+        <View style={styles.partyHeaderIcon}><Feather name="film" size={23} color={colors.brand} /></View>
         <View style={styles.partyHeaderCopy}>
           <Text style={styles.partyEyebrow}>WATCH TOGETHER</Text>
           <Text style={styles.sectionSubtitle}>Xem phim và trò chuyện</Text>
@@ -568,7 +568,7 @@ export function PartyLobby({ token, roomId, presence, bottomInset, connected, er
                 style={styles.codeInput} value={name} onChangeText={setName} maxLength={60} editable={!busy} />
             </View>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void create()} style={[styles.createRoomButton, busy && styles.partyButtonDisabled]}>
-              {busy ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Feather name="plus" size={17} color={colors.onAccent} />}
+              {busy ? <ActivityIndicator size="small" color={colors.loadingOnBrand} /> : <Feather name="plus" size={17} color={colors.onBrand} />}
               <Text style={styles.createRoomButtonText}>{busy ? 'Đang tạo phòng…' : 'Tạo phòng'}</Text>
             </Pressable>
           </View>
@@ -651,22 +651,22 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   quickSettingsTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
   quickSettingsInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   quickSettingsInput: { flex: 1, minHeight: 42, paddingHorizontal: 11, borderRadius: 11, backgroundColor: colors.screen, color: colors.text, fontSize: 13 },
-  quickSettingsAdd: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: colors.accent },
+  quickSettingsAdd: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: colors.brand },
   quickSettingsList: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   quickSettingsChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, backgroundColor: colors.accentSurface },
   quickSettingsChipText: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   muted: { color: colors.muted },
   partyHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 2, paddingBottom: 2 },
-  partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface },
+  partyHeaderIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.brandSurface },
   partyHeaderCopy: { flex: 1, gap: 3 },
   partyTitle: { color: colors.text, fontSize: 21, fontWeight: '700' },
   loginGate: { alignItems: 'center', gap: 12, padding: 22, borderRadius: 20, backgroundColor: colors.panel },
   partyButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14, borderRadius: 13, backgroundColor: colors.surface },
-  partyButtonPrimary: { backgroundColor: colors.accent },
+  partyButtonPrimary: { backgroundColor: colors.brand },
   partyButtonDanger: { backgroundColor: colors.dangerSurface },
   partyButtonDisabled: { opacity: 0.48 },
   partyButtonText: { color: colors.text, fontSize: 13, fontWeight: '600' },
-  partyButtonTextPrimary: { color: colors.onAccent, fontWeight: '700' },
+  partyButtonTextPrimary: { color: colors.onBrand, fontWeight: '700' },
   partyButtonTextDanger: { color: colors.danger },
   activePartyCard: { padding: 16, gap: 13, borderRadius: 20, backgroundColor: colors.panel },
   activePartyTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
@@ -678,8 +678,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   leaveRoomText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   createRoomCard: { padding: 17, gap: 10, borderRadius: 20, backgroundColor: colors.panel },
   roomActionTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  createRoomButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 3, borderRadius: 13, backgroundColor: colors.accent },
-  createRoomButtonText: { color: colors.onAccent, fontSize: 13, fontWeight: '700' },
+  createRoomButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 3, borderRadius: 13, backgroundColor: colors.brand },
+  createRoomButtonText: { color: colors.onBrand, fontSize: 13, fontWeight: '700' },
   joinRoomCard: { padding: 17, gap: 12, borderRadius: 20, backgroundColor: colors.panel },
   roomActionHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   roomActionIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accentSurface },
@@ -689,11 +689,11 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   loadingCard: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   profileHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 13, padding: 18, borderRadius: 20,
-    backgroundColor: colors.panel,
+    backgroundColor: 'transparent',
   },
   profileAvatar: {
-    width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 18,
-    backgroundColor: colors.accentSurface,
+    width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 27,
+    backgroundColor: colors.brandSurface,
   },
   profileIdentity: { flex: 1, minWidth: 0, gap: 3 },
   eyebrow: { color: colors.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.1 },
@@ -733,12 +733,12 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   roomActions: { flexDirection: 'row', gap: 9 },
   secondaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.surface },
   secondaryActionText: { color: colors.text, fontSize: 12, fontWeight: '600' },
-  primaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.accent },
-  primaryActionText: { color: colors.onAccent, fontSize: 12, fontWeight: '700' },
+  primaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.brand },
+  primaryActionText: { color: colors.onBrand, fontSize: 12, fontWeight: '700' },
   backAction: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, paddingVertical: 3 },
   backText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
   authCard: { padding: 20, gap: 12, borderRadius: 22, backgroundColor: colors.panel },
-  authIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.accentSurface },
+  authIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 26, backgroundColor: colors.brandSurface },
   authTitle: { color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 3 },
   authSubtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginBottom: 2 },
   authSwitch: { flexDirection: 'row', padding: 4, borderRadius: 13, backgroundColor: colors.screen, marginTop: 4 },
@@ -751,9 +751,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   authInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 10 },
   passwordVisibilityButton: { minWidth: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   passwordHint: { color: colors.danger, fontSize: 11, marginTop: -4 },
-  submitAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 5, borderRadius: 14, backgroundColor: colors.accent },
+  submitAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 5, borderRadius: 14, backgroundColor: colors.brand },
   submitDisabled: { opacity: 0.48 },
-  submitText: { color: colors.onAccent, fontSize: 14, fontWeight: '700' },
+  submitText: { color: colors.onBrand, fontSize: 14, fontWeight: '700' },
   errorNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, backgroundColor: colors.dangerSurface },
   errorText: { flex: 1, color: colors.danger, fontSize: 12, lineHeight: 17 },
 });

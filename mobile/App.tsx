@@ -775,7 +775,7 @@ function WatchParty() {
                       </>
                     ) : (
                       <>
-                        <ActivityIndicator color={colors.accent} size="large" />
+                        <ActivityIndicator color={colors.loading} size="large" />
                       </>
                     )}
                   </View>
@@ -1010,7 +1010,7 @@ function WatchParty() {
                         style={styles.quickMessageToggle}
                       onTouchStart={(event) => event.stopPropagation()}
                       onPress={() => setQuickMessagesOpen((open) => !open)}>
-                        <MaterialCommunityIcons name="party-popper" size={19} color={quickMessagesOpen ? '#ef4444' : colors.muted} />
+                        <MaterialCommunityIcons name="party-popper" size={19} color={quickMessagesOpen ? colors.brand : colors.muted} />
                     </Pressable>
                     <Animated.View
                       pointerEvents={hasDraft ? 'auto' : 'none'}
@@ -1025,7 +1025,7 @@ function WatchParty() {
                     >
                       <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" style={styles.chatSend}
                         disabled={!connected || !hasDraft} onPress={sendDraft}>
-                        <Feather name="send" size={17} style={styles.chatSendIcon} color={connected && hasDraft ? '#ef4444' : colors.muted} />
+                        <Feather name="send" size={17} style={styles.chatSendIcon} color={connected && hasDraft ? colors.brand : colors.muted} />
                       </Pressable>
                     </Animated.View>
                     </View>
@@ -1062,7 +1062,7 @@ function WatchParty() {
                               setGifError('');
                               setGifSearchOpen((open) => !open);
                           }} hitSlop={12} style={styles.gifSearchToggle}>
-                            <Feather name={gifSearchOpen ? 'x' : 'search'} size={18} color={gifSearchOpen ? colors.muted : '#ef4444'} />
+                            <Feather name={gifSearchOpen ? 'x' : 'search'} size={18} color={gifSearchOpen ? colors.muted : colors.brand} />
                           </Pressable>
                           {gifSearchOpen ? (
                             <TextInput autoFocus keyboardAppearance={mode} value={gifQuery} onChangeText={(query) => {
@@ -1090,8 +1090,8 @@ function WatchParty() {
                                 }}
                                 style={[styles.gifCategoryTab, selected && styles.gifCategoryTabSelected]}>
                                 {category.icon.family === 'Feather'
-                                  ? <Feather name={category.icon.name} size={18} color={selected ? colors.accent : colors.muted} />
-                                  : <MaterialCommunityIcons name={category.icon.name} size={21} color={selected ? colors.accent : colors.muted} />}
+                                  ? <Feather name={category.icon.name} size={18} color={selected ? colors.brand : colors.muted} />
+                                  : <MaterialCommunityIcons name={category.icon.name} size={21} color={selected ? colors.brand : colors.muted} />}
                               </Pressable>
                             );
                           })}
@@ -1102,7 +1102,7 @@ function WatchParty() {
                             <Feather name="x" size={17} color={colors.muted} />
                           </Pressable>
                         </View>
-                        {gifLoading && <ActivityIndicator color={colors.accent} style={styles.gifLoading} />}
+                        {gifLoading && <ActivityIndicator color={colors.loading} style={styles.gifLoading} />}
                         {!!gifError && <Text style={styles.gifError}>{gifError}</Text>}
                         {!gifLoading && !gifError && !gifResults.length && (!gifSearchOpen || !!gifQuery.trim()) && <Text style={styles.gifEmpty}>Không tìm thấy GIF.</Text>}
                         <ScrollView style={styles.gifResultsScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
@@ -1124,7 +1124,7 @@ function WatchParty() {
                             ))}
                           </View>
                         </ScrollView>
-                        {gifLoadingMore && !gifLoading && <ActivityIndicator color={colors.accent} style={styles.gifLoading} />}
+                        {gifLoadingMore && !gifLoading && <ActivityIndicator color={colors.loading} style={styles.gifLoading} />}
                       </View>
                     </View>
                   </Modal>
@@ -1167,7 +1167,7 @@ function WatchParty() {
         onRequestClose={() => {}}
       >
         <View style={[styles.browserLoading, { backgroundColor: mode === 'dark' ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.42)' }]}>
-          <ActivityIndicator color={colors.accent} size="large" />
+          <ActivityIndicator color={colors.loading} size="large" />
         </View>
       </Modal>
     </View>
@@ -1227,7 +1227,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   gifCategoryTab: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent' },
   gifSearchToggle: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent', zIndex: 12 },
   gifPopupClose: { width: 32, height: 32, flex: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
-  gifCategoryTabSelected: { backgroundColor: colors.accentSurface },
+  gifCategoryTabSelected: { backgroundColor: colors.brandSurface },
   gifLoading: { marginVertical: 10 },
   gifError: { marginVertical: 8, color: colors.danger, fontSize: 12 },
   gifEmpty: { paddingVertical: 18, color: colors.muted, fontSize: 12, textAlign: 'center' },
@@ -1272,7 +1272,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   reactionRow: { minHeight: 24, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   reactionRowOwn: { justifyContent: 'flex-end' },
   reactionChip: { minHeight: 24, minWidth: 28, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, borderRadius: 12, backgroundColor: colors.surface },
-  reactionChipSelected: { backgroundColor: colors.accentSurface },
+  reactionChipSelected: { backgroundColor: colors.brandSurface },
   reactionEmoji: { fontSize: 12 },
   reactionPicker: { position: 'absolute', top: -40, left: 0, zIndex: 30, flexDirection: 'row', gap: 5, padding: 5, borderRadius: 17, backgroundColor: colors.popup },
   reactionPickerOwn: { left: undefined, right: 0 },
