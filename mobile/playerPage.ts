@@ -1,10 +1,9 @@
 import { playerIcons, playerSkin } from './playerSkin';
+import { getPlaybackSource, phimFoe, vieFlix } from './videoSources';
 
-export const SITE = 'https://phimfoe.com/';
-export const siteUrlPattern = /^https:\/\/(?:www\.)?phimfoe\.com(?:[/?#]|$)/;
-export const playUrlPattern = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[^/?#]+(?:[/?#]|$)/;
+const { siteUrlPattern, playUrlPattern } = phimFoe;
 
-export const browserPlaybackScript = `
+export const phimFoeBrowserScript = `
   (() => {
     if (!${siteUrlPattern}.test(location.href) || window.watchPartyBrowserListening) return;
     window.watchPartyBrowserListening = true;
@@ -37,10 +36,13 @@ export const browserPlaybackScript = `
   true;
 `;
 
-export function playerPageScript(landscape: boolean, chatVisible: boolean, unread: number, previews: {
+export function playerPageScript(playUrl: string | undefined, landscape: boolean, chatVisible: boolean, unread: number, previews: {
   id: string; content: string; expiresAt: number;
   attachment?: { type: string; previewUrl?: string; url?: string; title?: string; width?: number; height?: number } | null;
 }[] = []) {
+  const source = playUrl && getPlaybackSource(playUrl);
+  if (!source) return 'true;';
+  const usesArtPlayer = source === vieFlix;
   const previewData = previews.map(({ id, content, expiresAt, attachment }) => ({
     id, content, expiresAt,
     attachment: attachment?.type === 'gif' ? {
@@ -50,7 +52,7 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
   }));
   return `
     (() => {
-      if (!${siteUrlPattern}.test(location.href)) return;
+      if (!${source.siteUrlPattern}.test(location.href)) return;
 
       if (!window.watchPartySetPlayerOnly) {
         const marker = 'data-watch-party-player';
@@ -90,8 +92,34 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
             height: 100% !important;
             object-fit: contain !important;
           }
+          [data-watch-party-player][data-watch-party-vieflix] > .watch-party-control {
+            visibility: visible;
+            opacity: 1;
+            pointer-events: auto;
+            z-index: 13;
+            background: rgba(0, 0, 0, .5);
+            border-radius: 50%;
+          }
+          [data-watch-party-player][data-watch-party-vieflix] > .watch-party-previews { z-index: 11; }
+          [data-watch-party-vieflix] > .watch-party-embed-status {
+            position: absolute;
+            top: 8px;
+            left: 8px;
+            max-width: calc(100% - 64px);
+            z-index: 12;
+            padding: 4px 8px;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, .75);
+            color: white;
+            font: 12px system-ui, sans-serif;
+            pointer-events: none;
+          }
         \` + ${JSON.stringify(playerSkin)};
         const icons = ${JSON.stringify(playerIcons)};
+        const usesArtPlayer = ${usesArtPlayer};
+        const playerSelector = ${JSON.stringify(source.playerSelector)};
+        const videoSelector = ${JSON.stringify(source.videoSelector)};
+        const embedSelector = ${JSON.stringify(usesArtPlayer ? vieFlix.embedSelector : '')};
 
         let player;
         let chatButton;
@@ -109,13 +137,17 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         let remotePlayback;
         let expectedPaused;
         let expectedSeek;
-        let lastEpisodeUrl = location.pathname + location.search;
+        const requestedUrl = new URL(${JSON.stringify(playUrl)});
+        const requestedEpisode = requestedUrl.pathname + requestedUrl.search;
+        let lastEpisodeUrl = requestedEpisode;
 
         function reportEpisodeChange() {
           const episodeUrl = location.pathname + location.search;
-          if (episodeUrl === lastEpisodeUrl || !${playUrlPattern}.test(location.href)) return;
+          const url = location.href.split('#')[0];
+          if (episodeUrl === lastEpisodeUrl || !${source.playUrlPattern}.test(url)) return;
           lastEpisodeUrl = episodeUrl;
-          window.ReactNativeWebView.postMessage('party-episode:' + location.href);
+          expectedPaused = expectedSeek = undefined;
+          window.ReactNativeWebView.postMessage('party-episode:' + url);
         }
 
         const originalPushState = history.pushState;
@@ -127,9 +159,14 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         window.addEventListener('popstate', reportEpisodeChange);
         window.addEventListener('hashchange', reportEpisodeChange);
         setInterval(reportEpisodeChange, 500);
+        reportEpisodeChange();
 
         function sendPlayback(video, type) {
-          if (video !== player?.querySelector('video.vjs-tech') || !Number.isFinite(video.currentTime)) return;
+          if (video !== player?.querySelector(videoSelector) || !Number.isFinite(video.currentTime)) return;
+          if (usesArtPlayer && location.pathname + location.search !== requestedEpisode) {
+            reportEpisodeChange();
+            return;
+          }
           window.ReactNativeWebView.postMessage('party-playback:' + JSON.stringify({
             type, currentTime: video.currentTime, isPlaying: !video.paused,
             episodeUrl: location.pathname + location.search,
@@ -157,7 +194,7 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
 
         window.watchPartyApplyPlayback = (state) => {
           remotePlayback = state;
-          applyPlayback(player?.querySelector('video.vjs-tech'));
+          applyPlayback(player?.querySelector(videoSelector));
         };
 
         function trackPlayback(video) {
@@ -184,15 +221,20 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
           });
         }
         setInterval(() => {
-          const video = player?.querySelector('video.vjs-tech');
+          const video = player?.querySelector(videoSelector);
           if (video?.readyState && !video.seeking) sendPlayback(video, 'HEARTBEAT');
         }, 3000);
         let lastFullscreenRequest = -Infinity;
+        const embedStatus = document.createElement('div');
+        embedStatus.className = 'watch-party-embed-status';
+        embedStatus.textContent = 'Nguồn nhúng không đồng bộ phát, dừng và tua';
 
         function clearPlayer() {
           player?.removeAttribute(marker);
+          player?.removeAttribute('data-watch-party-vieflix');
           chatButton?.remove();
           previewList.remove();
+          embedStatus.remove();
           player = chatButton = unreadBadge = undefined;
         }
 
@@ -286,15 +328,28 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
           const instance = target.player;
           if (!instance?.requestFullscreen || configuredPlayers.has(instance)) return;
           instance.requestFullscreen = () => {
-            const now = performance.now();
-            // Video.js may receive both a tap and its follow-up click on Android.
-            if (now - lastFullscreenRequest >= 700) {
-              lastFullscreenRequest = now;
-              window.ReactNativeWebView.postMessage(landscapeMode ? 'party-collapse' : 'party-expand');
-            }
+            requestPartyFullscreen();
             return Promise.resolve();
           };
           configuredPlayers.add(instance);
+        }
+
+        function requestPartyFullscreen() {
+          const now = performance.now();
+          // A mobile tap can be followed by a click for the same gesture.
+          if (now - lastFullscreenRequest < 700) return;
+          lastFullscreenRequest = now;
+          window.ReactNativeWebView.postMessage(landscapeMode ? 'party-collapse' : 'party-expand');
+        }
+
+        if (usesArtPlayer) {
+          document.addEventListener('click', (event) => {
+            const button = event.target.closest?.('.art-control-fullscreen, .art-control-fullscreenWeb');
+            if (!button || !player?.contains(button)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            requestPartyFullscreen();
+          }, true);
         }
 
         function updateFullscreenButton(target) {
@@ -316,8 +371,9 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
         }
 
         function findPlayer() {
-          const video = document.querySelector('.video-js video.vjs-tech');
-          const target = video?.closest('.video-js');
+          const video = document.querySelector(playerSelector + ' ' + videoSelector);
+          const embed = !video && embedSelector ? document.querySelector(embedSelector) : null;
+          const target = video?.closest(playerSelector) || embed?.parentElement;
           if (!target) {
             if (player) {
               clearPlayer();
@@ -325,10 +381,12 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
             }
             return;
           }
-          trackPlayback(video);
+          if (video) trackPlayback(video);
           if (!target.hasAttribute('data-watch-party-skin')) target.setAttribute('data-watch-party-skin', '');
-          connectFullscreen(target);
-          updateFullscreenButton(target);
+          if (!usesArtPlayer) {
+            connectFullscreen(target);
+            updateFullscreenButton(target);
+          }
           if (target === player) {
             updateChatButton();
             updatePreviews();
@@ -337,6 +395,8 @@ export function playerPageScript(landscape: boolean, chatVisible: boolean, unrea
           clearPlayer();
           player = target;
           player.setAttribute(marker, '');
+          if (usesArtPlayer) player.setAttribute('data-watch-party-vieflix', '');
+          if (embed) player.append(embedStatus);
           applyPlayback(video);
           updateChatButton();
           updatePreviews();

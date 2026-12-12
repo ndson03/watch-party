@@ -10,7 +10,8 @@ import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-
 import { WebView } from 'react-native-webview';
 import { Image } from 'expo-image';
 import * as SecureStore from 'expo-secure-store';
-import { browserPlaybackScript, playerPageScript, playUrlPattern, SITE, siteUrlPattern } from './playerPage';
+import { playerPageScript } from './playerPage';
+import { getPlaybackSource, vieFlix, vieFlixBrowserScript } from './videoSources';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
 import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAccount';
@@ -75,7 +76,8 @@ function WatchParty() {
   const landscape = screen.width > screen.height;
   const party = tab === 'Party';
   const { messages, unread, previews, presence, connected, error: roomError, send, sendGif, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen));
-  const partyUrl = selectedSource && playUrlPattern.test(selectedSource) ? selectedSource : undefined;
+  const playbackSource = selectedSource ? getPlaybackSource(selectedSource) : undefined;
+  const partyUrl = playbackSource ? selectedSource : undefined;
   const inPlayback = party && Boolean(partyUrl);
   const expanded = inPlayback && landscape;
   const chatVisible = inPlayback && (!expanded || chatOpen);
@@ -119,7 +121,7 @@ function WatchParty() {
     flushRow(false);
     return rows;
   }, [gifResults, gifResultsWidth, gifRowHeight]);
-  const pageScript = playerPageScript(expanded, expanded && chatOpen, unread, previews);
+  const pageScript = playerPageScript(partyUrl, expanded, expanded && chatOpen, unread, previews);
 
   useEffect(() => {
     if (!quickMessageStorageKey) return;
@@ -211,10 +213,14 @@ function WatchParty() {
   }, [account.session?.token, gifHasMore, gifLoading, gifPickerVisible, gifQuery]);
 
   function selectPartyUrl(url: string) {
-    if (!playUrlPattern.test(url) || url === partyUrl || url === requestedPartyUrl.current) return;
+    if (!playbackSource || getPlaybackSource(url) !== playbackSource || url === partyUrl || url === requestedPartyUrl.current) return;
     requestedPartyUrl.current = url;
     selectEpisode(url);
   }
+
+  useEffect(() => {
+    requestedPartyUrl.current = undefined;
+  }, [roomId, partyUrl]);
 
   useEffect(() => {
     if (!partyUrl || playerReady || loadFailed) return;
@@ -398,7 +404,7 @@ function WatchParty() {
   }, [party, expanded, chatOpen, changeOrientation]);
 
   function openPlaybackPage(url: string) {
-    if (tab !== 'Browser' || !playUrlPattern.test(url)) return;
+    if (tab !== 'Browser' || getPlaybackSource(url) !== vieFlix) return;
     if (roomId) {
       selectEpisode(url);
     } else {
@@ -477,18 +483,20 @@ function WatchParty() {
             <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
               <WebView<unknown>
                 ref={browserView}
-                source={{ uri: SITE }}
+                source={{ uri: vieFlix.home }}
                 originWhitelist={['https://*']}
                 sharedCookiesEnabled
-                injectedJavaScript={browserPlaybackScript}
+                injectedJavaScript={vieFlixBrowserScript}
                 onNavigationStateChange={({ canGoBack }) => { browserCanGoBack.current = canGoBack; }}
                 onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
-                  if (!isTopFrame || !playUrlPattern.test(url)) return true;
-                  openPlaybackPage(url);
+                  if (!isTopFrame) return true;
+                  const nextUrl = url.split('#')[0];
+                  if (getPlaybackSource(nextUrl) !== vieFlix) return true;
+                  openPlaybackPage(nextUrl);
                   return false;
                 }}
                 onMessage={({ nativeEvent }) => {
-                  if (siteUrlPattern.test(nativeEvent.url)) openPlaybackPage(nativeEvent.data);
+                  if (vieFlix.siteUrlPattern.test(nativeEvent.url)) openPlaybackPage(nativeEvent.data);
                 }}
                 renderError={(_domain, code, description) => renderPageError(code, description, () => browserView.current?.reload())}
               />
@@ -522,14 +530,15 @@ function WatchParty() {
                   injectedJavaScript={pageScript}
                   mediaPlaybackRequiresUserAction={false}
                   onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
-                    if (isTopFrame && playUrlPattern.test(url) && url !== partyUrl) {
-                      selectPartyUrl(url);
+                    const nextUrl = url.split('#')[0];
+                    if (isTopFrame && getPlaybackSource(nextUrl) === playbackSource && nextUrl !== partyUrl) {
+                      selectPartyUrl(nextUrl);
                       return false;
                     }
                     return true;
                   }}
                   onNavigationStateChange={({ url }) => {
-                    selectPartyUrl(url);
+                    selectPartyUrl(url.split('#')[0]);
                   }}
                   onLoadStart={() => {
                     setPlayerReady(false);
@@ -542,7 +551,7 @@ function WatchParty() {
                   }}
                   renderError={(_domain, code, description) => renderPageError(code, description, () => partyView.current?.reload())}
                   onMessage={({ nativeEvent }) => {
-                    if (!siteUrlPattern.test(nativeEvent.url)) return;
+                    if (!playbackSource?.siteUrlPattern.test(nativeEvent.url)) return;
                     if (nativeEvent.data.startsWith('party-episode:') && inPlayback) {
                       const nextUrl = nativeEvent.data.slice('party-episode:'.length);
                       selectPartyUrl(nextUrl);
