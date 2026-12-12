@@ -79,14 +79,14 @@ function AnimatedReactionBar({ children, style }: { children: ReactNode; style: 
   );
 }
 
-function AnimatedReactionOption({ children, index }: { children: ReactNode; index: number }) {
+function AnimatedStaggeredItem({ children, index }: { children: ReactNode; index: number }) {
   const progress = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(progress, { toValue: 1, duration: 130, delay: index * 35, useNativeDriver: true }).start();
     return () => progress.stopAnimation();
   }, [index, progress]);
   return (
-    <Animated.View style={{ opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-9, 0] }) }] }}>
+    <Animated.View onTouchStart={(event) => event.stopPropagation()} style={{ opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-9, 0] }) }] }}>
       {children}
     </Animated.View>
   );
@@ -649,6 +649,10 @@ function WatchParty() {
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} hidden={expanded} />
       <View ref={contentBounds} collapsable={false}
         style={[styles.content, keepLandscapePlayerFrame && { flex: 0, flexShrink: 0, height: stableContentHeight.current }]}
+        onTouchStart={() => {
+          if (reactionPickerMessageId) setReactionPickerMessageId(undefined);
+          if (quickMessagesOpen) setQuickMessagesOpen(false);
+        }}
         onLayout={({ nativeEvent }) => {
           setContentHeight(nativeEvent.layout.height);
           if (!(expanded && gifPickerVisible && gifSearchOpen)) stableContentHeight.current = nativeEvent.layout.height;
@@ -797,12 +801,16 @@ function WatchParty() {
                   typingInChat && styles.chatTyping,
                   typingInChat && !expanded && styles.chatTypingPortrait,
                   !!dockInset && { paddingBottom: dockInset },
-                ]} onTouchStart={() => { if (reactionPickerMessageId) setReactionPickerMessageId(undefined); }}>
+                  expanded && styles.chatLandscape,
+                ]} onTouchStart={() => {
+                  if (reactionPickerMessageId) setReactionPickerMessageId(undefined);
+                  if (quickMessagesOpen) setQuickMessagesOpen(false);
+                }}>
                   {!expanded && !typingInChat && (
                     <View style={styles.chatHeader}>
                       <View style={styles.chatHeadingGroup}>
                         <View style={styles.chatRoomDetails}>
-                          {!!presence?.name && <Text numberOfLines={1} style={styles.chatTitle}>{presence.name}</Text>}
+                          <Text numberOfLines={1} style={styles.chatTitle}>{presence?.name || roomId}</Text>
                           <View style={styles.chatStatusRow}>
                             {connected || roomError
                               ? <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : styles.chatStatusOffline]} />
@@ -935,13 +943,13 @@ function WatchParty() {
                             {reactionPickerMessageId === message.id && (
                               <AnimatedReactionBar style={[styles.reactionPicker, ownMessage && styles.reactionPickerOwn]}>
                                 {['👍', '👌', '🤣', '😮', '😢', '🔥'].map((emoji, index) => (
-                                  <AnimatedReactionOption key={emoji} index={index}>
+                                  <AnimatedStaggeredItem key={emoji} index={index}>
                                     <Pressable accessibilityRole="button" accessibilityLabel={`Thả ${emoji}`}
                                       onPress={() => { sendReaction(message.id, emoji); setReactionPickerMessageId(undefined); }}
                                       style={styles.reactionOption}>
                                       <Text style={styles.reactionOptionText}>{emoji}</Text>
                                     </Pressable>
-                                  </AnimatedReactionOption>
+                                  </AnimatedStaggeredItem>
                                 ))}
                               </AnimatedReactionBar>
                             )}
@@ -964,14 +972,17 @@ function WatchParty() {
                   </Text>}
                   {quickMessagesOpen && !typingInChat && quickMessages.length > 0 && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+                      onTouchStart={(event) => event.stopPropagation()}
                       pointerEvents="box-none"
                       style={[styles.quickMessagesOverlay, { bottom: dockInset + (expanded ? 58 : 46) }]} contentContainerStyle={styles.quickMessagesContent}>
-                        {quickMessages.map((message) => (
-                          <Pressable key={message} accessibilityRole="button" accessibilityLabel={`Gửi ${message}`}
-                            disabled={!connected} onPress={() => sendQuickMessage(message)}
-                            style={[styles.quickMessageChip, !connected && styles.quickMessageDisabled]}>
-                            <Text style={styles.quickMessageText}>{message}</Text>
-                          </Pressable>
+                        {quickMessages.map((message, index) => (
+                          <AnimatedStaggeredItem key={message} index={index}>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Gửi ${message}`}
+                              disabled={!connected} onPress={() => sendQuickMessage(message)}
+                              style={[styles.quickMessageChip, !connected && styles.quickMessageDisabled]}>
+                              <Text style={styles.quickMessageText}>{message}</Text>
+                            </Pressable>
+                          </AnimatedStaggeredItem>
                         ))}
                     </ScrollView>
                   )}
@@ -1010,8 +1021,9 @@ function WatchParty() {
                       accessibilityLabel={quickMessagesOpen ? 'Đóng tin nhắn nhanh' : 'Mở tin nhắn nhanh'}
                       accessibilityState={{ expanded: quickMessagesOpen }}
                         style={styles.quickMessageToggle}
+                      onTouchStart={(event) => event.stopPropagation()}
                       onPress={() => setQuickMessagesOpen((open) => !open)}>
-                        <MaterialCommunityIcons name="party-popper" size={19} color={quickMessagesOpen ? '#FFFFFF' : colors.muted} />
+                        <MaterialCommunityIcons name="party-popper" size={19} color={quickMessagesOpen ? colors.accent : colors.muted} />
                     </Pressable>
                     <Animated.View
                       pointerEvents={hasDraft ? 'auto' : 'none'}
@@ -1178,27 +1190,28 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   horizontal: { flexDirection: 'row' },
   video: { flex: 1, backgroundColor: '#000' },
   chat: { flex: 1, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 12, backgroundColor: colors.panel },
+  chatLandscape: { paddingBottom: 4 },
   chatTyping: { minHeight: 58, paddingVertical: 6 },
   chatTypingPortrait: { minHeight: 89, paddingBottom: 37 },
   chatHeader: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginBottom: 7 },
   chatHeadingGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
   chatRoomDetails: { flex: 1, minWidth: 0 },
-  chatAction: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
-  chatFilter: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.surface },
-  chatFilterActive: { backgroundColor: colors.accentSurface },
+  chatAction: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
+  chatFilter: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
+  chatFilterActive: { backgroundColor: 'transparent' },
   chatSend: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
   chatSendIcon: { transform: [{ rotate: '45deg' }] },
-  chatTitle: { color: colors.text, fontSize: 13, fontWeight: '700' },
-  chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 0 },
+  chatTitle: { color: colors.muted, fontSize: 14, fontWeight: '700' },
+  chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 },
   chatStatusDot: { width: 5, height: 5, borderRadius: 3 },
   chatStatusOnline: { backgroundColor: colors.success },
   chatStatusConnecting: { backgroundColor: colors.warning },
   chatStatusOffline: { backgroundColor: colors.danger },
   chatStatusText: { color: colors.muted, fontSize: 10 },
   chatConnectionHint: { color: colors.muted, fontSize: 13, marginBottom: 8 },
-  quickMessagesOverlay: { position: 'absolute', left: 12, right: 12, height: 42, zIndex: 5, overflow: 'visible' },
-  quickMessagesContent: { flexGrow: 1, justifyContent: 'flex-end', alignItems: 'center', gap: 7, paddingHorizontal: 2 },
-  quickMessageChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: colors.accentSurface },
+  quickMessagesOverlay: { position: 'absolute', right: 12, maxWidth: '88%', height: 42, zIndex: 5, overflow: 'visible', alignSelf: 'flex-end' },
+  quickMessagesContent: { flexGrow: 0, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 21, backgroundColor: colors.panel },
+  quickMessageChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: 'transparent' },
   quickMessageDisabled: { opacity: 0.45 },
   quickMessageText: { color: colors.accent, fontSize: 14, fontWeight: '600' },
   gifButton: { minWidth: 34, height: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 7, backgroundColor: colors.surface },
@@ -1208,12 +1221,12 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   gifSheetLandscape: { position: 'absolute', top: undefined, bottom: 0, left: 0, right: 0, height: '83%', borderTopLeftRadius: 36, borderTopRightRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   gifDragHandleArea: { position: 'absolute', top: -7, left: 0, right: 0, height: 16, alignItems: 'center', justifyContent: 'center', zIndex: 20 },
   gifDragHandle: { width: 80, height: 4, borderRadius: 2, opacity: 0.82 },
-  gifCategoryRow: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, zIndex: 11, elevation: 11 },
+  gifCategoryRow: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, zIndex: 11 },
   gifSearchInput: { flex: 1, minWidth: 0, height: 40, paddingHorizontal: 15, paddingVertical: 0, borderRadius: 20, backgroundColor: colors.screen, color: colors.text, fontSize: 14, textAlignVertical: 'center', includeFontPadding: false },
   gifCategoryScroll: { flex: 1, minWidth: 0, height: 40 },
   gifCategoryTabs: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 2 },
   gifCategoryTab: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent' },
-  gifSearchToggle: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent', zIndex: 12, elevation: 12 },
+  gifSearchToggle: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent', zIndex: 12 },
   gifCategoryTabSelected: { backgroundColor: colors.accentSurface },
   gifLoading: { marginVertical: 10 },
   gifError: { marginVertical: 8, color: colors.danger, fontSize: 12 },
