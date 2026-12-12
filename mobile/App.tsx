@@ -41,21 +41,25 @@ function gifResultsCacheKey(platform: string, trending: boolean, query: string) 
   return trending ? `${platform}:trending` : query.trim() ? `${platform}:search:${query.trim().toLocaleLowerCase()}` : '';
 }
 
-function ChatPane({ children, style, animatedWidth, visible, onTouchStart }: {
+function ChatPane({ children, style, visible, animatedProgress, onTouchStart }: {
   children: ReactNode;
   style: StyleProp<ViewStyle>;
-  animatedWidth?: Animated.Value;
   visible: boolean;
+  animatedProgress?: Animated.Value;
   onTouchStart?: () => void;
 }) {
   return (
     <Animated.View
-      style={animatedWidth ? { width: animatedWidth, overflow: 'hidden' } : { flex: 1 }}
+      style={animatedProgress ? [style, {
+        opacity: animatedProgress,
+        transform: [{ translateX: animatedProgress.interpolate({ inputRange: [0, 1], outputRange: [20, 0] }) }],
+      }] : style}
       pointerEvents={visible ? 'auto' : 'none'}
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+      onTouchStart={onTouchStart}
     >
-      <View style={style} onTouchStart={onTouchStart}>{children}</View>
+      {children}
     </Animated.View>
   );
 }
@@ -177,7 +181,7 @@ function WatchParty() {
   const [showActivityLogs, setShowActivityLogs] = useState(true);
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string>();
   const [landscapeChat, setLandscapeChat] = useState<'closed' | 'open' | 'closing'>('closed');
-  const [animatedChatWidth] = useState(() => new Animated.Value(0));
+  const [chatTransitionProgress] = useState(() => new Animated.Value(0));
   const chatOpen = landscapeChat === 'open';
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
   const [keyboardTop, setKeyboardTop] = useState(() => Keyboard.metrics()?.screenY);
@@ -402,15 +406,15 @@ function WatchParty() {
 
   useEffect(() => {
     if (!expanded || landscapeChat === 'closed') {
-      animatedChatWidth.setValue(0);
+      chatTransitionProgress.setValue(0);
       return;
     }
     if (landscapeChat === 'closing') Keyboard.dismiss();
-    const animation = Animated.timing(animatedChatWidth, {
-      toValue: landscapeChat === 'open' ? landscapeChatWidth : 0,
-      duration: 120,
-      easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: false,
+    const animation = Animated.timing(chatTransitionProgress, {
+      toValue: landscapeChat === 'open' ? 1 : 0,
+      duration: 180,
+      easing: landscapeChat === 'open' ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+      useNativeDriver: true,
       isInteraction: false,
     });
     animation.start(({ finished }) => {
@@ -419,7 +423,7 @@ function WatchParty() {
       }
     });
     return () => animation.stop();
-  }, [animatedChatWidth, expanded, landscapeChat, landscapeChatWidth]);
+  }, [chatTransitionProgress, expanded, landscapeChat]);
 
   useEffect(() => {
     if (typeof invitedRoom !== 'string' || !roomCodePattern.test(invitedRoom)) return;
@@ -806,9 +810,9 @@ function WatchParty() {
               </View>}
 
               {chatPaneVisible && (
-                <ChatPane visible={chatVisible} animatedWidth={expanded ? animatedChatWidth : undefined} style={[
+                <ChatPane visible={chatVisible} animatedProgress={expanded ? chatTransitionProgress : undefined} style={[
                   styles.chat,
-                  expanded && { width: landscapeChatWidth, alignSelf: 'flex-start' },
+                  expanded && { flex: 0, width: landscapeChatWidth, alignSelf: 'flex-start' },
                   typingInChat && styles.chatTyping,
                   typingInChat && !expanded && styles.chatTypingPortrait,
                   !!dockInset && { paddingBottom: dockInset },
@@ -1034,7 +1038,7 @@ function WatchParty() {
                         style={styles.quickMessageToggle}
                       onTouchStart={(event) => event.stopPropagation()}
                       onPress={() => setQuickMessagesOpen((open) => !open)}>
-                        <MaterialCommunityIcons name="party-popper" size={19} color={quickMessagesOpen ? colors.accent : colors.muted} />
+                        <MaterialCommunityIcons name="party-popper" size={19} color={quickMessagesOpen ? '#ef4444' : colors.muted} />
                     </Pressable>
                     <Animated.View
                       pointerEvents={hasDraft ? 'auto' : 'none'}
@@ -1049,7 +1053,7 @@ function WatchParty() {
                     >
                       <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" style={styles.chatSend}
                         disabled={!connected || !hasDraft} onPress={sendDraft}>
-                        <Feather name="send" size={17} style={styles.chatSendIcon} color={connected && hasDraft ? '#7658E8' : colors.muted} />
+                        <Feather name="send" size={17} style={styles.chatSendIcon} color={connected && hasDraft ? '#ef4444' : colors.muted} />
                       </Pressable>
                     </Animated.View>
                     </View>
@@ -1090,7 +1094,7 @@ function WatchParty() {
                               setGifError('');
                               setGifSearchOpen((open) => !open);
                           }} hitSlop={12} style={styles.gifSearchToggle}>
-                            <Feather name={gifSearchOpen ? 'x' : 'search'} size={18} color={gifSearchOpen ? colors.muted : '#7658E8'} />
+                            <Feather name={gifSearchOpen ? 'x' : 'search'} size={18} color={gifSearchOpen ? colors.muted : '#ef4444'} />
                           </Pressable>
                           {gifSearchOpen ? (
                             <TextInput autoFocus keyboardAppearance={mode} value={gifQuery} onChangeText={(query) => {
