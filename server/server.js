@@ -68,16 +68,22 @@ app.get('/rooms/:id/history', authenticated(async (req, res, account) => {
   res.json(await history(req.params.id));
 }));
 
-app.get('/gifs/search', authenticated(async (req, res) => {
+const handleGifRequest = authenticated(async (req, res) => {
+  const trending = req.path === '/gifs/trending';
   const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
   const requestedOffset = Number.parseInt(String(req.query.offset ?? '0'), 10);
-  const offset = Number.isFinite(requestedOffset) ? Math.max(0, Math.min(4999, requestedOffset)) : 0;
+  const offset = Number.isFinite(requestedOffset) ? Math.max(0, Math.min(trending ? 499 : 4999, requestedOffset)) : 0;
   const platform = req.query.platform === 'ios' ? 'IOS' : 'ANDROID';
   const apiKey = process.env[`GIPHY_API_KEY_${platform}`] || process.env.GIPHY_API_KEY;
   if (!apiKey) return res.status(503).json({ error: 'Chưa cấu hình GIPHY API key trên server.' });
-  if (!query) return res.status(400).json({ error: 'Nhập từ khóa để tìm GIF.' });
-  const params = new URLSearchParams({ api_key: apiKey, q: query, limit: '24', offset: String(offset), rating: 'g', lang: 'vi' });
-  const response = await fetch(`https://api.giphy.com/v1/gifs/search?${params}`);
+  if (!trending && !query) return res.status(400).json({ error: 'Nhập từ khóa để tìm GIF.' });
+  const params = new URLSearchParams({ api_key: apiKey, limit: '24', offset: String(offset), rating: 'g' });
+  if (!trending) {
+    params.set('q', query);
+    params.set('lang', 'vi');
+  }
+  const endpoint = trending ? 'trending' : 'search';
+  const response = await fetch(`https://api.giphy.com/v1/gifs/${endpoint}?${params}`);
   if (!response.ok) return res.status(response.status === 429 ? 429 : 502).json({ error: 'GIPHY chưa trả được kết quả. Thử lại sau.' });
   const result = await response.json();
   const gifs = (Array.isArray(result.data) ? result.data : []).flatMap((item) => {
@@ -94,8 +100,11 @@ app.get('/gifs/search', authenticated(async (req, res) => {
   const pagination = result.pagination ?? {};
   const nextOffset = Number(pagination.offset ?? offset) + Number(pagination.count ?? result.data?.length ?? gifs.length);
   const totalCount = Number(pagination.total_count ?? 0);
-  res.json({ gifs, nextOffset, hasMore: Number.isFinite(nextOffset) && nextOffset <= 4999 && nextOffset < totalCount });
-}));
+  const maxOffset = trending ? 499 : 4999;
+  res.json({ gifs, nextOffset, hasMore: Number.isFinite(nextOffset) && nextOffset <= maxOffset && nextOffset < totalCount });
+});
+app.get('/gifs/search', handleGifRequest);
+app.get('/gifs/trending', handleGifRequest);
 
 io.use(async (socket, next) => {
   try {
