@@ -229,9 +229,14 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           reportEpisodeChange();
           return result;
         };
+        const originalReplaceState = history.replaceState;
+        history.replaceState = function(...args) {
+          const result = originalReplaceState.apply(this, args);
+          reportEpisodeChange();
+          return result;
+        };
         window.addEventListener('popstate', reportEpisodeChange);
         window.addEventListener('hashchange', reportEpisodeChange);
-        setInterval(reportEpisodeChange, 500);
         reportEpisodeChange();
 
         function sendPlayback(video, type, userAction = false) {
