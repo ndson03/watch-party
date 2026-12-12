@@ -7,7 +7,7 @@ export const roomCodePattern = /^\d{6}$/;
 export type GifAttachment = { type: 'gif'; id: string; title: string; url: string; previewUrl: string; width: number; height: number; previewWidth?: number; previewHeight?: number };
 export type ChatReaction = { emoji: string; count: number; accountIds: string[] };
 export type ChatReadReceipt = { accountId: string; lastReadEventId: string };
-export type RoomEvent = { id: string; roomId: string; senderId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; attachment?: GifAttachment | null; reactions?: ChatReaction[]; episodeUrl?: string | null; position?: number | null; createdAt: string };
+export type RoomEvent = { id: string; roomId: string; senderId?: string; clientMessageId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; attachment?: GifAttachment | null; reactions?: ChatReaction[]; episodeUrl?: string | null; position?: number | null; createdAt: string };
 
 export async function partyRequest<T>(path: string, token?: string, body?: object): Promise<T> {
   if (!serverUrl) throw new Error('Chưa cấu hình địa chỉ server Watch Party.');

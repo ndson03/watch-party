@@ -23,6 +23,7 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 16_384 });
 const liveRooms = new Map();
 const queues = new Map();
+const typingTimers = new Map();
 const roomCode = /^\d{6}$/;
 const roomAlphabet = '0123456789';
 
@@ -136,17 +137,23 @@ async function saveEvent(socket, room, kind, content, metadata = {}) {
       metadata.position ?? room.playback.currentTime ?? null,
       metadata.attachment ?? null],
   );
-  io.to(room.id).emit('CHAT_MESSAGE', { ...result.rows[0], senderId: socket.id });
+  const event = { ...result.rows[0], senderId: socket.id,
+    ...(metadata.clientMessageId ? { clientMessageId: metadata.clientMessageId } : {}) };
+  io.to(room.id).emit('CHAT_MESSAGE', event);
+  return event;
 }
 
 function onActiveRoom(socket, event, operation) {
-  socket.on(event, (payload) => {
+  socket.on(event, (payload, acknowledgement) => {
+    const acknowledge = typeof acknowledgement === 'function' ? acknowledgement : undefined;
     const id = socket.data.roomId;
-    if (!id) return;
+    if (!id) { acknowledge?.({ ok: false }); return; }
     void inRoom(id, async () => {
       const room = liveRooms.get(id);
-      if (room?.members.has(socket.id) && socket.connected) await operation(room, payload ?? {});
-    }).catch((error) => console.error(error.message));
+      if (!room?.members.has(socket.id) || !socket.connected) { acknowledge?.({ ok: false }); return; }
+      const result = await operation(room, payload ?? {});
+      acknowledge?.(result?.ok === false ? result : { ok: true, ...(result ?? {}) });
+    }).catch((error) => { console.error(error.message); acknowledge?.({ ok: false }); });
   });
 }
 
@@ -247,8 +254,24 @@ io.on('connection', (socket) => {
       isPlaying: payload.isPlaying, updatedAt: Date.now() };
     socket.to(room.id).emit('SYNC_HEARTBEAT', snapshot(room, null));
   });
-  onActiveRoom(socket, 'CHAT_MESSAGE', async (room, { content }) => {
-    if (typeof content === 'string' && content.trim()) await saveEvent(socket, room, 'chat', content.trim().slice(0, 1000));
+  onActiveRoom(socket, 'CHAT_MESSAGE', async (room, { content, clientMessageId }) => {
+    if (typeof content !== 'string' || !content.trim()) return { ok: false };
+    const validClientId = typeof clientMessageId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(clientMessageId) ? clientMessageId : undefined;
+    const message = await saveEvent(socket, room, 'chat', content.trim().slice(0, 1000), { clientMessageId: validClientId });
+    return { message };
+  });
+  onActiveRoom(socket, 'CHAT_TYPING', async (room, { isTyping }) => {
+    if (typeof isTyping !== 'boolean') return;
+    const { account } = socket.data;
+    clearTimeout(typingTimers.get(socket.id));
+    typingTimers.delete(socket.id);
+    socket.to(room.id).emit('CHAT_TYPING', { accountId: account.id, nickname: account.nickname, isTyping });
+    if (isTyping) {
+      typingTimers.set(socket.id, setTimeout(() => {
+        io.to(room.id).emit('CHAT_TYPING', { accountId: account.id, nickname: account.nickname, isTyping: false });
+        typingTimers.delete(socket.id);
+      }, 2500));
+    }
   });
   onActiveRoom(socket, 'CHAT_READ', async (room, { messageId }) => {
     if (typeof messageId !== 'string' || !/^[0-9a-f-]{36}$/i.test(messageId)) return;
@@ -265,9 +288,9 @@ io.on('connection', (socket) => {
   });
   onActiveRoom(socket, 'CHAT_REACTION', async (room, { messageId, emoji }) => {
     const allowedReactions = ['👍', '👌', '🤣', '😮', '😢', '🔥'];
-    if (typeof messageId !== 'string' || !/^[0-9a-f-]{36}$/i.test(messageId) || !allowedReactions.includes(emoji)) return;
+    if (typeof messageId !== 'string' || !/^[0-9a-f-]{36}$/i.test(messageId) || !allowedReactions.includes(emoji)) return { ok: false };
     const message = await db.query('SELECT id FROM room_events WHERE id = $1 AND room_id = $2 AND kind = \'chat\'', [messageId, room.id]);
-    if (!message.rowCount) return;
+    if (!message.rowCount) return { ok: false };
     const existing = await db.query('SELECT emoji FROM room_event_reactions WHERE event_id = $1 AND account_id = $2', [messageId, socket.data.account.id]);
     if (existing.rows[0]?.emoji === emoji) {
       await db.query('DELETE FROM room_event_reactions WHERE event_id = $1 AND account_id = $2', [messageId, socket.data.account.id]);
@@ -279,16 +302,22 @@ io.on('connection', (socket) => {
     const { rows } = await db.query(`SELECT emoji, count(*)::int AS count, array_agg(account_id) AS "accountIds"
       FROM room_event_reactions WHERE event_id = $1 GROUP BY emoji`, [messageId]);
     io.to(room.id).emit('CHAT_REACTIONS', { messageId, reactions: rows });
+    return { reactions: rows };
   });
-  onActiveRoom(socket, 'CHAT_GIF', async (room, { id, title, url, previewUrl, width, height }) => {
+  onActiveRoom(socket, 'CHAT_GIF', async (room, { id, title, url, previewUrl, width, height, clientMessageId }) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
-      !validGiphyUrl(url) || !validGiphyUrl(previewUrl) || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > 10000 || height > 10000) return;
+      !validGiphyUrl(url) || !validGiphyUrl(previewUrl) || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > 10000 || height > 10000) return { ok: false };
     const attachment = { type: 'gif', id, title: typeof title === 'string' ? title.slice(0, 120) : '', url, previewUrl, width, height };
-    await saveEvent(socket, room, 'chat', attachment.title || 'GIF', { attachment });
+    const validClientId = typeof clientMessageId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(clientMessageId) ? clientMessageId : undefined;
+    const message = await saveEvent(socket, room, 'chat', attachment.title || 'GIF', { attachment, clientMessageId: validClientId });
+    return { message };
   });
   socket.on('disconnect', () => {
     const { roomId } = socket.data;
+    clearTimeout(typingTimers.get(socket.id));
+    typingTimers.delete(socket.id);
     if (!roomId) return;
+    socket.to(roomId).emit('CHAT_TYPING', { accountId: socket.data.account.id, nickname: socket.data.account.nickname, isTyping: false });
     void inRoom(roomId, async () => {
       const room = liveRooms.get(roomId);
       if (!room) return;
