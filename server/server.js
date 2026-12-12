@@ -198,12 +198,17 @@ io.on('connection', (socket) => {
   });
 
   onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl }) => {
-    if (typeof playUrl !== 'string' || !/^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[a-zA-Z0-9_-]+(?:\?[^#]*)?$/.test(playUrl) ||
-      playUrl.length > 1500) return;
+    if (typeof playUrl !== 'string' || playUrl.length > 1500) return;
+    const isPhimFoe = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[a-zA-Z0-9_-]+(?:\?[^#\s]*)?$/.test(playUrl);
+    const isVieFlix = /^https:\/\/(?:www\.)?vieflix\.pro\/phim\/([a-z0-9-]+)\/(?!trailer(?:[/?]|$))[a-z0-9-]+\/?(?:\?[^#\s]*)?$/.exec(playUrl);
+    if (!isPhimFoe && !isVieFlix) return;
     const previousUrl = room.playback.playUrl;
     const nextUrl = new URL(playUrl);
-    const previousPath = previousUrl ? new URL(previousUrl).pathname : undefined;
-    const content = previousPath === nextUrl.pathname ? 'đã chuyển tập' : 'đã chuyển phim';
+    const previous = previousUrl ? new URL(previousUrl) : undefined;
+    const sameMovie = isVieFlix
+      ? previous && /^(?:www\.)?vieflix\.pro$/.test(previous.hostname) && previous.pathname.startsWith('/phim/' + isVieFlix[1] + '/')
+      : previous?.pathname === nextUrl.pathname;
+    const content = sameMovie ? 'đã chuyển tập' : 'đã chuyển phim';
     const playback = { playUrl, currentTime: 0, isPlaying: false,
       selectionVersion: (Number.isSafeInteger(room.playback.selectionVersion) ? room.playback.selectionVersion : 0) + 1,
       updatedAt: Date.now() };
