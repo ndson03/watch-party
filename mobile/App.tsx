@@ -823,7 +823,7 @@ function WatchParty() {
                     <View style={styles.chatHeader}>
                       <View style={styles.chatHeadingGroup}>
                         <View style={styles.chatRoomDetails}>
-                          <Text numberOfLines={1} style={styles.chatTitle}>{presence?.name || roomId}</Text>
+                          {(connected || roomError) && <Text numberOfLines={1} style={styles.chatTitle}>{presence?.name || roomId}</Text>}
                           <View style={styles.chatStatusRow}>
                             {connected || roomError
                               ? <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : styles.chatStatusOffline]} />
