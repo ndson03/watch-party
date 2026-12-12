@@ -8,6 +8,9 @@ export const playerIcons = {
 };
 
 export const playerSkin = `
+  [data-watch-party-skin] :is(.art-notice, .art-state, .art-progress-tip, .vjs-mouse-display, .vjs-time-tooltip, media-status-indicator, media-seek-indicator) {
+    display: none !important;
+  }
   [data-watch-party-skin] > .watch-party-previews {
     position: absolute;
     inset: 58px 10px 40px auto;
