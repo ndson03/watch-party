@@ -24,6 +24,8 @@ const io = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 16_384
 const liveRooms = new Map();
 const queues = new Map();
 const typingTimers = new Map();
+const disconnectLogTimers = new Map();
+const disconnectGraceMs = 5000;
 const roomCode = /^\d{6}$/;
 const roomAlphabet = '0123456789';
 
@@ -199,14 +201,23 @@ io.on('connection', (socket) => {
       }
       const room = liveRooms.get(roomId) ?? { id: roomId, name: rows[0].name, playback: rows[0].playback, members: new Map(), leaderId: socket.id };
       liveRooms.set(roomId, room);
-      socket.data.roomId = roomId;
-      room.members.set(socket.id, socket.data.account.id);
-      const joined = await db.query('INSERT INTO room_members (room_id,account_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
-        [roomId, socket.data.account.id]);
-      if (!joined.rowCount) {
-        await db.query('UPDATE room_members SET last_joined_at = now() WHERE room_id = $1 AND account_id = $2', [roomId, socket.data.account.id]);
+      const accountId = socket.data.account.id;
+      const membershipKey = roomId + ':' + accountId;
+      const reconnectTimer = disconnectLogTimers.get(membershipKey);
+      const transientReconnect = Boolean(reconnectTimer);
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        disconnectLogTimers.delete(membershipKey);
       }
-      await saveEvent(socket, room, 'activity', 'đã tham gia phòng');
+      const alreadyPresent = [...room.members.values()].includes(accountId);
+      socket.data.roomId = roomId;
+      room.members.set(socket.id, accountId);
+      const joined = await db.query('INSERT INTO room_members (room_id,account_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
+        [roomId, accountId]);
+      if (!joined.rowCount) {
+        await db.query('UPDATE room_members SET last_joined_at = now() WHERE room_id = $1 AND account_id = $2', [roomId, accountId]);
+      }
+      if (!alreadyPresent && !transientReconnect) await saveEvent(socket, room, 'activity', 'đã tham gia phòng');
       if (!socket.connected) return;
       await socket.join(roomId);
       socket.emit('ROOM_HISTORY', await history(roomId));
@@ -241,7 +252,9 @@ io.on('connection', (socket) => {
     }
   });
   onActiveRoom(socket, 'LEAVE_ROOM', async (room) => {
-    await saveEvent(socket, room, 'activity', 'đã rời phòng');
+    const accountId = socket.data.account.id;
+    const anotherConnection = [...room.members].some(([socketId, memberId]) => socketId !== socket.id && memberId === accountId);
+    if (!anotherConnection) await saveEvent(socket, room, 'activity', 'đã rời phòng');
     socket.data.explicitlyLeavingRoom = true;
   });
   onActiveRoom(socket, 'PLAYER_EVENT', async (room, payload) => {
@@ -330,10 +343,20 @@ io.on('connection', (socket) => {
     void inRoom(roomId, async () => {
       const room = liveRooms.get(roomId);
       if (!room) return;
-      if (!socket.data.explicitlyLeavingRoom) {
-        await saveEvent(socket, room, 'activity', 'đã rời phòng');
-      }
+      const accountId = socket.data.account.id;
       room.members.delete(socket.id);
+      const anotherConnection = [...room.members.values()].includes(accountId);
+      if (!socket.data.explicitlyLeavingRoom && !anotherConnection) {
+        const membershipKey = roomId + ':' + accountId;
+        const timer = setTimeout(() => {
+          if (disconnectLogTimers.get(membershipKey) !== timer) return;
+          disconnectLogTimers.delete(membershipKey);
+          void inRoom(roomId, async () => {
+            await saveEvent(socket, room, 'activity', 'đã rời phòng');
+          }).catch((error) => console.error(error.message));
+        }, disconnectGraceMs);
+        disconnectLogTimers.set(membershipKey, timer);
+      }
       if (!room.members.size) {
         liveRooms.delete(roomId);
         await db.query("UPDATE rooms SET expires_at = now() + interval '10 minutes', playback = $2 WHERE id = $1",
