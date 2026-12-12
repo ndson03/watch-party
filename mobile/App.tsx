@@ -5,7 +5,7 @@ import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation
 import { Accelerometer } from 'expo-sensors';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { type ComponentRef, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { Image } from 'expo-image';
@@ -125,33 +125,6 @@ function WatchParty() {
   const [sendButtonProgress] = useState(() => new Animated.Value(0));
   const [quickMessagesOpen, setQuickMessagesOpen] = useState(false);
   const [gifPickerVisible, setGifPickerVisible] = useState(false);
-  const [gifSheetDragY] = useState(() => new Animated.Value(0));
-  const gifSheetPanResponder = useMemo(() => PanResponder.create({
-    // Let taps on the search/close control pass through; claim only a vertical drag.
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 4 && gesture.dy > Math.abs(gesture.dx),
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderMove: (_event, gesture) => gifSheetDragY.setValue(Math.max(0, gesture.dy)),
-    onPanResponderRelease: (_event, gesture) => {
-      if (gesture.dy > 90 || gesture.vy > 0.85) {
-        Animated.timing(gifSheetDragY, {
-          toValue: Dimensions.get('window').height,
-          duration: 180,
-          easing: Easing.in(Easing.cubic),
-          useNativeDriver: true,
-        }).start(({ finished }) => {
-          if (finished) {
-            setGifPickerVisible(false);
-          }
-        });
-      } else {
-        Animated.spring(gifSheetDragY, { toValue: 0, tension: 120, friction: 16, useNativeDriver: true }).start();
-      }
-    },
-    onPanResponderTerminate: () => {
-      Animated.spring(gifSheetDragY, { toValue: 0, tension: 120, friction: 16, useNativeDriver: true }).start();
-    },
-  }), [gifSheetDragY]);
   const [gifQuery, setGifQuery] = useState('');
   const [gifCategory, setGifCategory] = useState<GifCategory | null>('trending');
   const [gifSearchOpen, setGifSearchOpen] = useState(false);
@@ -1021,7 +994,6 @@ function WatchParty() {
                     <Pressable accessibilityRole="button" accessibilityLabel="Tìm GIF" style={styles.gifButton}
                       disabled={!connected} onPress={() => {
                         sendTyping(false);
-                        gifSheetDragY.setValue(0);
                         setGifQuery('');
                         setGifCategory('trending');
                         setGifSearchOpen(false);
@@ -1065,7 +1037,7 @@ function WatchParty() {
                       }
                     }}>
                       <Pressable accessibilityRole="button" accessibilityLabel="Đóng tìm GIF" style={StyleSheet.absoluteFill} onPress={() => setGifPickerVisible(false)} />
-                      <Animated.View style={[
+                      <View style={[
                         styles.gifSheet,
                         expanded && styles.gifSheetLandscape,
                         {
@@ -1077,11 +1049,7 @@ function WatchParty() {
                           height: (gifModalBaseHeight || screen.height) * (expanded ? 0.83 : 0.72),
                         },
                         expanded && { paddingHorizontal: 10, paddingTop: insets.top + 12, paddingBottom: 0 },
-                        { transform: [{ translateY: gifSheetDragY }] },
                       ]}>
-                        <View collapsable={false} accessible accessibilityRole="button" accessibilityLabel="Kéo xuống để đóng GIF" {...gifSheetPanResponder.panHandlers} style={styles.gifDragHandleArea}>
-                          <View style={[styles.gifDragHandle, { backgroundColor: colors.text }]} />
-                        </View>
                         <View style={styles.gifCategoryRow}>
                           <Pressable accessibilityRole="button" accessibilityLabel={gifSearchOpen ? 'Đóng tìm kiếm' : 'Tìm kiếm GIF'}
                             onPress={() => {
@@ -1129,6 +1097,10 @@ function WatchParty() {
                           })}
                             </ScrollView>
                           )}
+                          <Pressable accessibilityRole="button" accessibilityLabel="Đóng popup GIF"
+                            onPress={() => setGifPickerVisible(false)} style={[styles.gifPopupClose, { backgroundColor: mode === 'dark' ? '#383838' : '#f0f0f0' }]}>
+                            <Feather name="x" size={17} color={colors.muted} />
+                          </Pressable>
                         </View>
                         {gifLoading && <ActivityIndicator color={colors.accent} style={styles.gifLoading} />}
                         {!!gifError && <Text style={styles.gifError}>{gifError}</Text>}
@@ -1153,7 +1125,7 @@ function WatchParty() {
                           </View>
                         </ScrollView>
                         {gifLoadingMore && !gifLoading && <ActivityIndicator color={colors.accent} style={styles.gifLoading} />}
-                      </Animated.View>
+                      </View>
                     </View>
                   </Modal>
                 </ChatPane>
@@ -1248,14 +1220,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   gifModalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'transparent' },
   gifSheet: { position: 'absolute', zIndex: 10, elevation: 10, padding: 10, paddingBottom: 0, borderRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, backgroundColor: colors.popup },
   gifSheetLandscape: { position: 'absolute', top: undefined, bottom: 0, left: 0, right: 0, height: '83%', borderTopLeftRadius: 36, borderTopRightRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
-  gifDragHandleArea: { position: 'absolute', top: -7, left: 0, right: 0, height: 16, alignItems: 'center', justifyContent: 'center', zIndex: 20 },
-  gifDragHandle: { width: 80, height: 4, borderRadius: 2, opacity: 0.82 },
   gifCategoryRow: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, zIndex: 11 },
   gifSearchInput: { flex: 1, minWidth: 0, height: 40, paddingHorizontal: 15, paddingVertical: 0, borderRadius: 20, backgroundColor: colors.screen, color: colors.text, fontSize: 14, textAlignVertical: 'center', includeFontPadding: false },
   gifCategoryScroll: { flex: 1, minWidth: 0, height: 40 },
   gifCategoryTabs: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 2 },
   gifCategoryTab: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent' },
   gifSearchToggle: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent', zIndex: 12 },
+  gifPopupClose: { width: 32, height: 32, flex: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
   gifCategoryTabSelected: { backgroundColor: colors.accentSurface },
   gifLoading: { marginVertical: 10 },
   gifError: { marginVertical: 8, color: colors.danger, fontSize: 12 },
