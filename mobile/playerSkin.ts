@@ -159,13 +159,14 @@ export const playerSkin = `
   [data-watch-party-skin] .vjs-title-bar-description { font-size: 12px; line-height: 1.3; }
   [data-watch-party-skin] > .watch-party-control {
     position: absolute;
-    inset: 3px 6px auto auto;
+    inset: 50% 6px auto auto;
     z-index: 5;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 40px;
     height: 40px;
+    transform: translateY(-50%);
     border: 0;
     padding: 0;
     background: transparent;

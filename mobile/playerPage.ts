@@ -99,16 +99,17 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
             border-radius: 50%;
           }
           [data-watch-party-vieflix].art-video-player > .watch-party-control {
-            transform: translateY(10px);
+            inset-block-start: 50%;
+            transform: translateY(calc(-50% + 10px));
             transition: transform .2s ease, opacity .2s ease, visibility 0s linear .2s;
           }
           [data-watch-party-vieflix].art-control-show > .watch-party-control {
-            transform: translateY(0);
+            transform: translateY(-50%);
             transition-delay: 0s;
           }
           @media (prefers-reduced-motion: reduce) {
             [data-watch-party-vieflix].art-video-player > .watch-party-control {
-              transform: none;
+              transform: translateY(-50%);
               transition: none;
             }
           }
