@@ -144,7 +144,6 @@ function PlayerLoadingPlaceholder({ styles }: { styles: ReturnType<typeof create
   return (
     <View style={styles.playerPlaceholder} accessibilityLabel="Đang tải trình phát">
       <View style={styles.playerPlaceholderIcon}><Feather name="film" size={27} color={colors.muted} /></View>
-      <View style={styles.playerPlaceholderTrack}><View style={styles.playerPlaceholderProgress} /></View>
     </View>
   );
 }
@@ -795,7 +794,7 @@ function WatchParty() {
                   if (!isTopFrame) return true;
                   const nextUrl = url.split('#')[0];
                   if (getPlaybackSource(nextUrl) !== vieFlix) return true;
-                  openPlaybackPage(nextUrl, false);
+                  openPlaybackPage(nextUrl, true);
                   return false;
                 }}
                 onMessage={({ nativeEvent }) => {
@@ -818,7 +817,7 @@ function WatchParty() {
                     const selection = JSON.parse(nativeEvent.data);
                     if (typeof selection?.url === 'string') openPlaybackPage(selection.url, selection.userAction === true);
                   } catch {
-                    openPlaybackPage(nativeEvent.data, false);
+                    openPlaybackPage(nativeEvent.data, true);
                   }
                 }}
                 renderError={(_domain, code, description) => (
@@ -885,7 +884,7 @@ function WatchParty() {
                   onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
                     const nextUrl = url.split('#')[0];
                     if (isTopFrame && getPlaybackSource(nextUrl) === playbackSource && nextUrl !== partyUrl) {
-                      selectPartyUrl(nextUrl, false);
+                      selectPartyUrl(nextUrl, true);
                       return false;
                     }
                     return true;
@@ -1469,8 +1468,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   playerLoading: { ...StyleSheet.absoluteFill, backgroundColor: colors.screen },
   playerPlaceholder: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center' },
   playerPlaceholderIcon: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: colors.panel },
-  playerPlaceholderTrack: { position: 'absolute', left: 22, right: 22, bottom: 14, height: 4, overflow: 'hidden', borderRadius: 2, backgroundColor: colors.surface },
-  playerPlaceholderProgress: { width: '24%', height: '100%', borderRadius: 2, backgroundColor: colors.accent },
   retry: { alignSelf: 'flex-start', marginTop: 12, padding: 10, borderRadius: 8, backgroundColor: colors.selected },
   messages: { flex: 1, minHeight: 0, marginRight: -6, marginBottom: 8 },
   gifPreloader: { position: 'absolute', top: 0, left: 0, width: 1, height: 1, opacity: 0 },
