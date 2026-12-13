@@ -36,6 +36,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
   const [connected, setConnected] = useState(false);
   const [presence, setPresence] = useState<RoomPresence>();
   const [socketRoomId, setSocketRoomId] = useState<string>();
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [error, setError] = useState('');
   const [selectedSource, setSelectedSource] = useState<string>();
   const [sourceVersion, setSourceVersion] = useState(0);
@@ -73,6 +74,16 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
 
   useEffect(() => {
     if (!token || !serverUrl || !roomId) return;
+    // A newly selected room must never inherit the previous room's visible state.
+    setSocketRoomId(undefined);
+    setHistoryLoaded(false);
+    setConnected(false);
+    setPresence(undefined);
+    setPlayback(undefined);
+    setSelectedSource(undefined);
+    setChat({ messages: [], unread: 0, previews: [] });
+    setReadReceipts([]);
+    setTypingUsers([]);
     const connection = io(serverUrl, { auth: { token } });
     let initialized = false;
     socket.current = connection;
@@ -95,7 +106,11 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     connection.on('connect_error', (failure) => setError(failure.message));
     connection.on('ROOM_ERROR', setError);
     connection.on('ROOM_PRESENCE', setPresence);
-    connection.on('ROOM_HISTORY', (messages: ChatMessage[]) => setChat((current) => ({ ...current, messages })));
+    connection.on('ROOM_HISTORY', (messages: ChatMessage[]) => {
+      if (socket.current !== connection) return;
+      setChat((current) => ({ ...current, messages }));
+      setHistoryLoaded(true);
+    });
     connection.on('CHAT_READ_RECEIPTS', (receipts: ChatReadReceipt[]) => setReadReceipts(receipts));
     connection.on('CHAT_TYPING', ({ accountId, nickname, isTyping }: { accountId: string; nickname: string; isTyping: boolean }) => {
       setTypingUsers((current) => isTyping
@@ -115,7 +130,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
       } else if (!heartbeat) setPlayback(undefined);
     }
     connection.on('ROOM_STATE', (state: PlaybackState & { roomId: string; isLeader: boolean }) => {
-      if (state.roomId !== roomId) return;
+      if (socket.current !== connection || state.roomId !== roomId) return;
       leader.current = state.isLeader;
       setConnected(true);
       receive(state);
@@ -127,10 +142,13 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     });
     connection.on('LEADER_ASSIGNED', (state: { isLeader: boolean }) => { leader.current = state.isLeader; });
     connection.on('SYNC_COMMAND', (state: PlaybackState & { isLeader: boolean; playUrl?: string }) => {
+      if (socket.current !== connection) return;
       leader.current = state.isLeader;
       receive(state);
     });
-    connection.on('SYNC_HEARTBEAT', (state: PlaybackState) => receive(state, true));
+    connection.on('SYNC_HEARTBEAT', (state: PlaybackState) => {
+      if (socket.current === connection) receive(state, true);
+    });
     connection.on('disconnect', () => {
       leader.current = false;
       setConnected(false);
@@ -142,7 +160,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
       }
     });
     connection.on('CHAT_MESSAGE', (message: ChatMessage) => {
-      if (message.roomId !== roomId) return;
+      if (socket.current !== connection || message.roomId !== roomId) return;
       const remoteEvent = message.senderId !== connection.id;
       const shouldPreview = remoteEvent && (!visible.current || AppState.currentState !== 'active');
       const receivedUnread = shouldPreview && message.kind === 'chat';
@@ -200,7 +218,7 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     if (!content || !connected || !socket.current?.connected) return false;
     const connection = socket.current;
     const id = clientMessageId();
-    const optimistic: ChatMessage = { id, roomId: roomId!, senderId: connection.id, accountId: accountId ?? '', nickname: nickname ?? '', content, kind: 'chat', createdAt: new Date().toISOString() };
+    const optimistic: ChatMessage = { id, clientMessageId: id, roomId: roomId!, senderId: connection.id, accountId: accountId ?? '', nickname: nickname ?? '', content, kind: 'chat', createdAt: new Date().toISOString() };
     pendingMessages.current.add(id);
     setChat((current) => ({ ...current, messages: [...current.messages, optimistic] }));
     connection.timeout(5000).emit('CHAT_MESSAGE', { content, clientMessageId: id }, (error: Error | null, response: { ok?: boolean; message?: ChatMessage }) => {
@@ -214,12 +232,11 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     if (!connected || !socket.current?.connected) return false;
     const connection = socket.current;
     const id = clientMessageId();
-    const optimistic: ChatMessage = { id, roomId: roomId!, senderId: connection.id, accountId: accountId ?? '', nickname: nickname ?? '', content: gif.title || 'GIF', kind: 'chat', attachment: gif, createdAt: new Date().toISOString() };
-    pendingMessages.current.add(id);
-    setChat((current) => ({ ...current, messages: [...current.messages, optimistic] }));
     connection.timeout(5000).emit('CHAT_GIF', { ...gif, clientMessageId: id }, (error: Error | null, response: { ok?: boolean; message?: ChatMessage }) => {
-      if (error || !response?.ok || !response.message) settleOptimisticMessage(id);
-      else settleOptimisticMessage(id, response.message);
+      if (error || !response?.ok || !response.message) return;
+      setChat((current) => current.messages.some((message) => message.id === response.message!.id)
+        ? current
+        : { ...current, messages: [...current.messages, response.message!] });
     });
     return true;
   }
@@ -296,7 +313,15 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     });
   }
 
+  function retryJoinRoom() {
+    const connection = socket.current;
+    if (!roomId || !connection || connected) return;
+    setError('');
+    if (connection.connected) connection.emit('JOIN_ROOM', { roomId });
+    else connection.connect();
+  }
+
   const activeRoom = Boolean(roomId && socketRoomId === roomId);
-  return { ...chat, readReceipts, typingUsers, presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, sendGif, sendReaction, sendTyping, dismissPreview,
-    playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode, leaveRoom };
+  return { ...(activeRoom ? chat : { messages: [], unread: 0, previews: [] }), historyLoaded: activeRoom && historyLoaded, readReceipts: activeRoom ? readReceipts : [], typingUsers: activeRoom ? typingUsers : [], presence: activeRoom && connected ? presence : undefined, connected: activeRoom && connected, error, selectedSource: activeRoom ? selectedSource : undefined, send, sendGif, sendReaction, sendTyping, dismissPreview,
+    playback: activeRoom ? playback : undefined, sourceVersion: activeRoom ? sourceVersion : 0, sendPlayback, selectEpisode, leaveRoom, retryJoinRoom };
 }

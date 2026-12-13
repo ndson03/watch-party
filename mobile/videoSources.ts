@@ -3,6 +3,7 @@ const phimFoePlayback = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\
 const vieFlixSite = /^https:\/\/(?:www\.)?vieflix\.pro(?:[/?#]|$)/;
 const vieFlixPlayback = /^https:\/\/(?:www\.)?vieflix\.pro\/phim\/[a-z0-9-]+\/(?!trailer(?:[/?]|$))[a-z0-9-]+\/?(?:\?[^#\s]*)?$/;
 const vieFlixTitleBranding = /^vieflix(?:\s*[-|]\s*|$)|\s*[-|]\s*vieflix$/gi;
+export const browsePullPrefix = 'watch-party-browse-pull:';
 
 export const phimFoe = {
   home: 'https://phimfoe.com/',
@@ -178,6 +179,65 @@ export const vieFlixBrowserScript = vieFlixPageScript + `
     style.textContent = 'body { padding-bottom: 76px !important; }';
     document.head.append(style);
     let pendingUserEpisodeUntil = 0;
+    let pullStart;
+    let lastPullDistance = 0;
+
+    const showPull = (distance) => {
+      const nextDistance = Math.max(0, Math.min(144, Math.round(distance)));
+      if (nextDistance === lastPullDistance || (nextDistance !== 0 && Math.abs(nextDistance - lastPullDistance) < 2)) return;
+      lastPullDistance = nextDistance;
+      window.ReactNativeWebView.postMessage('${browsePullPrefix}' + nextDistance);
+    };
+
+    const clearPull = () => {
+      pullStart = undefined;
+      showPull(0);
+    };
+
+    document.addEventListener('touchstart', (event) => {
+      clearPull();
+      if (event.touches.length !== 1 || window.scrollY > 1) return;
+      const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      if (target?.closest('input, textarea, select, [contenteditable]')) return;
+      for (let node = target; node && node !== document.scrollingElement; node = node.parentElement) {
+        if (node.scrollTop > 1) return;
+      }
+      const touch = event.touches[0];
+      pullStart = { x: touch.clientX, y: touch.clientY };
+    }, { passive: true, capture: true });
+
+    document.addEventListener('touchmove', (event) => {
+      if (!pullStart) return;
+      if (event.touches.length !== 1 || window.scrollY > 1) {
+        clearPull();
+        return;
+      }
+      const touch = event.touches[0];
+      const distanceY = touch.clientY - pullStart.y;
+      const distanceX = Math.abs(touch.clientX - pullStart.x);
+      if (distanceY < -6 || (distanceX > 10 && distanceX >= distanceY)) {
+        clearPull();
+      } else if (distanceY > 6 && distanceY > distanceX * 1.3) {
+        if (event.cancelable) event.preventDefault();
+        showPull(distanceY);
+      } else {
+        showPull(0);
+      }
+    }, { passive: false, capture: true });
+
+    document.addEventListener('touchend', (event) => {
+      const start = pullStart;
+      clearPull();
+      if (!start || event.touches.length || window.scrollY > 1) return;
+      const touch = event.changedTouches[0];
+      if (!touch) return;
+      const distanceY = touch.clientY - start.y;
+      if (distanceY >= 72 && distanceY > Math.abs(touch.clientX - start.x) * 1.3) {
+        window.ReactNativeWebView.postMessage('watch-party-browse-refresh');
+      }
+    }, { passive: true, capture: true });
+
+    document.addEventListener('touchcancel', clearPull, { passive: true, capture: true });
 
     document.addEventListener('click', (event) => {
       const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;

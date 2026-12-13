@@ -9,10 +9,10 @@ export type ChatReaction = { emoji: string; count: number; accountIds: string[] 
 export type ChatReadReceipt = { accountId: string; lastReadEventId: string };
 export type RoomEvent = { id: string; roomId: string; senderId?: string; clientMessageId?: string; accountId: string; nickname: string; content: string; kind: 'chat' | 'activity'; attachment?: GifAttachment | null; reactions?: ChatReaction[]; episodeUrl?: string | null; position?: number | null; createdAt: string };
 
-export async function partyRequest<T>(path: string, token?: string, body?: object): Promise<T> {
+export async function partyRequest<T>(path: string, token?: string, body?: object, method?: 'GET' | 'POST' | 'DELETE'): Promise<T> {
   if (!serverUrl) throw new Error('Chưa cấu hình địa chỉ server Watch Party.');
   const response = await fetch(serverUrl + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
     headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });

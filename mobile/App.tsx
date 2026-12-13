@@ -1,55 +1,82 @@
 import { StatusBar } from 'expo-status-bar';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { BlurTargetView, BlurView } from 'expo-blur';
 import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation';
 import { Accelerometer } from 'expo-sensors';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { type ComponentRef, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Dimensions, Easing, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { type ComponentRef, type ReactNode, type Ref, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Animated, BackHandler, Dimensions, Easing, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { Image } from 'expo-image';
 import * as SecureStore from 'expo-secure-store';
 import { playerPageScript } from './playerPage';
-import { getPlaybackSource, vieFlix, vieFlixBrowserScript, vieFlixPageScript } from './videoSources';
+import { LoadingIndicator } from './LoadingIndicator';
+import { PullRefreshIndicator } from './PullRefreshIndicator';
+import { ChatBubbleGradient, ChatGradientCell, ChatGradientViewport } from './ChatBubbleGradient';
+import { browsePullPrefix, getPlaybackSource, vieFlix, vieFlixBrowserScript, vieFlixPageScript } from './videoSources';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
 import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAccount';
-import { partyRequest, roomCodePattern, type GifAttachment } from './partyApi';
+import { partyRequest, roomCodePattern, type GifAttachment, type RoomEvent } from './partyApi';
 import { isEmojiOnlyMessage } from './chatUtils';
 
-const tabs = ['Profile', 'Browser', 'Party'] as const;
+const tabs = ['Browser', 'Party', 'Profile'] as const;
+const chatTabs = [
+  { kind: 'chat', label: 'Tin nhắn', icon: 'message-circle' },
+  { kind: 'activity', label: 'Nhật ký', icon: 'list' },
+] as const;
 const defaultQuickMessages = [':)))', '😂', '👍'];
 const previousDefaultQuickMessages = [':)))', 'haha', '😂', '❤️', '👍', '😮'];
 const gifCategories = [
-  { id: 'trending', label: 'Trending', icon: { family: 'Feather', name: 'trending-up' }, query: '' },
-  { id: 'laugh', label: 'Cười', icon: { family: 'Feather', name: 'smile' }, query: 'funny' },
-  { id: 'love', label: 'Tim', icon: { family: 'Feather', name: 'heart' }, query: 'love' },
-  { id: 'sad', label: 'Buồn', icon: { family: 'Feather', name: 'frown' }, query: 'sad' },
-  { id: 'hello', label: 'Chào', icon: { family: 'MaterialCommunityIcons', name: 'hand-peace' }, query: 'hello' },
-  { id: 'angry', label: 'Giận', icon: { family: 'MaterialCommunityIcons', name: 'emoticon-angry-outline' }, query: 'angry' },
-  { id: 'like', label: 'Like', icon: { family: 'Feather', name: 'thumbs-up' }, query: 'thumbs up' },
+  { id: 'trending', label: 'Trending', icon: 'trending-up', query: '' },
+  { id: 'laugh', label: 'Cười', icon: 'smile', query: 'funny' },
+  { id: 'love', label: 'Tim', icon: 'heart', query: 'love' },
+  { id: 'sad', label: 'Buồn', icon: 'frown', query: 'sad' },
+  { id: 'hello', label: 'Chào', materialIcon: 'hand-wave-outline', query: 'hello' },
+  { id: 'angry', label: 'Giận', materialIcon: 'emoticon-angry-outline', query: 'angry' },
+  { id: 'like', label: 'Like', icon: 'thumbs-up', query: 'thumbs up' },
 ] as const;
 type GifCategory = (typeof gifCategories)[number]['id'];
 type GiphySearchResult = { gifs: GifAttachment[]; nextOffset: number; hasMore: boolean };
 type CachedGifResults = GiphySearchResult & { cachedAt: number };
-const dockClearance = 76;
+const dockPadding = 5;
+const dockTabHeight = 42;
+const dockIconSize = 23;
+const dockIndicatorInset = 3;
+const dockBottomGap = 6;
+const dockClearance = dockTabHeight + 2 * dockPadding + dockBottomGap + 8;
+const chatSendWidth = 44;
+const composerControlHeight = 34;
+const composerVerticalInset = 4;
+const composerLineHeight = 20;
+const composerVerticalPadding = 4;
+const reactionOptions = ['👍', '👌', '🤣', '😮', '😢', '🔥'];
+const reactionOptionWidth = 30;
+const reactionPickerGap = 2;
+const reactionPickerPadding = 4;
+const reactionPickerWidth = reactionOptions.length * reactionOptionWidth
+  + (reactionOptions.length - 1) * reactionPickerGap + 2 * reactionPickerPadding;
+const reactionPickerHeight = 40;
 type Tab = (typeof tabs)[number];
-const tabIcons: Record<Tab, keyof typeof Feather.glyphMap> = { Profile: 'user', Browser: 'search', Party: 'play' };
+const tabIcons: Record<Exclude<Tab, 'Party'>, keyof typeof Feather.glyphMap> = { Browser: 'compass', Profile: 'user' };
+const tabLabels: Record<Tab, string> = { Browser: 'Duyệt phim', Party: 'Xem chung', Profile: 'Hồ sơ' };
 
 function gifResultsCacheKey(platform: string, trending: boolean, query: string) {
   return trending ? `${platform}:trending` : query.trim() ? `${platform}:search:${query.trim().toLocaleLowerCase()}` : '';
 }
 
-function ChatPane({ children, style, visible, animatedProgress, onTouchStart }: {
+function ChatPane({ children, style, visible, animatedProgress, onTouchStart, paneRef }: {
   children: ReactNode;
   style: StyleProp<ViewStyle>;
   visible: boolean;
   animatedProgress?: Animated.Value;
   onTouchStart?: () => void;
+  paneRef: Ref<ComponentRef<typeof Animated.View>>;
 }) {
   return (
     <Animated.View
+      ref={paneRef}
+      collapsable={false}
       style={animatedProgress ? [style, {
         opacity: animatedProgress,
         transform: [{ translateX: animatedProgress.interpolate({ inputRange: [0, 1], outputRange: [20, 0] }) }],
@@ -96,23 +123,59 @@ function AnimatedStaggeredItem({ children, index }: { children: ReactNode; index
   );
 }
 
+function PageLoadError({ description, retry, styles }: {
+  description: string;
+  retry: () => void;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <View style={styles.error}>
+      <Text style={styles.heading}>Không tải được trang</Text>
+      <Text style={styles.hint}>{description}</Text>
+      <Pressable accessibilityRole="button" style={styles.retry} onPress={retry}>
+        <Text style={styles.label}>Thử lại</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function PlayerLoadingPlaceholder({ styles }: { styles: ReturnType<typeof createStyles> }) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.playerPlaceholder} accessibilityLabel="Đang tải trình phát">
+      <View style={styles.playerPlaceholderIcon}><Feather name="film" size={27} color={colors.muted} /></View>
+      <View style={styles.playerPlaceholderTrack}><View style={styles.playerPlaceholderProgress} /></View>
+    </View>
+  );
+}
+
 function WatchParty() {
   const { colors, mode } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const browserView = useRef<WebView<unknown>>(null);
-  const [browserHomeLoaded, setBrowserHomeLoaded] = useState(false);
+  const [browserPull] = useState(() => new Animated.Value(0));
+  const [browserLoadPhase, setBrowserLoadPhase] = useState<'loading' | 'refreshing' | 'settled' | 'timeout'>('loading');
+  const browserLoading = browserLoadPhase === 'loading';
+  const browserRefreshing = browserLoadPhase === 'refreshing';
+  const browserBusy = browserLoading || browserRefreshing;
   const partyView = useRef<WebView<unknown>>(null);
   const requestedPartyUrl = useRef<string | undefined>(undefined);
   const browserCanGoBack = useRef(false);
-  const chatList = useRef<ComponentRef<typeof ScrollView>>(null);
-  const chatAtBottom = useRef(true);
-  const [dockBackdrop, setDockBackdrop] = useState<ComponentRef<typeof View> | null>(null);
+  const chatList = useRef<FlatList<RoomEvent>>(null);
+  const [chatScrollY] = useState(() => new Animated.Value(0));
+  const [chatViewportHeight, setChatViewportHeight] = useState(0);
+  const chatGradient = useMemo(() => ({ height: chatViewportHeight, scrollY: chatScrollY }), [chatViewportHeight, chatScrollY]);
+  const trackChatScroll = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { y: chatScrollY } } }], { useNativeDriver: true }),
+    [chatScrollY],
+  );
+  const chatPane = useRef<ComponentRef<typeof Animated.View>>(null);
+  const messageAnchors = useRef(new Map<string, ComponentRef<typeof Pressable>>());
   const contentBounds = useRef<ComponentRef<typeof View>>(null);
-  const blurTarget = useMemo(() => ({ current: dockBackdrop }), [dockBackdrop]);
   const { tab: requestedTab, room: invitedRoom } = useLocalSearchParams<{ tab?: string; room?: string }>();
   const tab = tabs.find((name) => name === requestedTab) ?? 'Browser';
   const tabIndex = tabs.indexOf(tab);
-  const tabPosition = useRef(new Animated.Value(tabIndex)).current;
+  const [tabPosition] = useState(() => new Animated.Value(tabIndex));
   const account = usePartyAccount();
   const [quickMessages, setQuickMessages] = useState(defaultQuickMessages);
   const [loadedQuickMessageKey, setLoadedQuickMessageKey] = useState<string>();
@@ -121,6 +184,7 @@ function WatchParty() {
   const [pendingPlayUrl, setPendingPlayUrl] = useState<string>();
   const pendingPlayUserAction = useRef(false);
   const [draft, setDraft] = useState('');
+  const [draftContentHeight, setDraftContentHeight] = useState(0);
   const hasDraft = Boolean(draft.trim());
   const [sendButtonProgress] = useState(() => new Animated.Value(0));
   const [quickMessagesOpen, setQuickMessagesOpen] = useState(false);
@@ -151,8 +215,9 @@ function WatchParty() {
     setGifLoadingMore(false);
     return cached;
   }
-  const [showActivityLogs, setShowActivityLogs] = useState(true);
-  const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string>();
+  const [portraitChatTab, setChatTab] = useState<(typeof chatTabs)[number]['kind']>('chat');
+  const [chatTabIndicator] = useState(() => new Animated.Value(0));
+  const [reactionPicker, setReactionPicker] = useState<{ messageId: string; left: number; top: number }>();
   const [landscapeChat, setLandscapeChat] = useState<'closed' | 'open' | 'closing'>('closed');
   const [chatTransitionProgress] = useState(() => new Animated.Value(0));
   const chatOpen = landscapeChat === 'open';
@@ -167,31 +232,58 @@ function WatchParty() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [requestedLandscape, setRequestedLandscape] = useState<boolean>();
   const changingOrientation = useRef(false);
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const composerLineScreenHeight = Math.ceil(composerLineHeight * fontScale);
+  const composerMinHeight = composerLineScreenHeight + composerVerticalPadding * 2;
+  const composerMaxHeight = composerLineScreenHeight * 3 + composerVerticalPadding * 2;
+  const composerInputHeight = draft.length
+    ? Math.max(composerMinHeight, Math.min(composerMaxHeight, draftContentHeight))
+    : composerMinHeight;
   const insets = useSafeAreaInsets();
   const screen = Dimensions.get('screen');
   const landscape = screen.width > screen.height;
+  const chatTab = landscape ? 'chat' : portraitChatTab;
+  const showChatMessages = chatTab === 'chat';
+  useEffect(() => {
+    Animated.spring(chatTabIndicator, { toValue: chatTab === 'activity' ? 1 : 0, tension: 220, friction: 22, useNativeDriver: true }).start();
+  }, [chatTab, chatTabIndicator]);
   const party = tab === 'Party';
-  const { messages, unread, previews, readReceipts, typingUsers, presence, connected, error: roomError, send, sendGif, sendReaction, sendTyping, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode, leaveRoom } = usePartyChat(roomId, account.session?.token, party && playerReady && (!landscape || chatOpen), account.session?.account.id, account.session?.account.nickname);
+  useEffect(() => {
+    if (tab !== 'Browser' || browserBusy) browserPull.setValue(0);
+  }, [tab, browserBusy, browserPull]);
+  const { messages, unread, previews, readReceipts, typingUsers, presence, connected, historyLoaded, error: roomError, send, sendGif, sendReaction, sendTyping, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode, leaveRoom, retryJoinRoom } = usePartyChat(roomId, account.session?.token, showChatMessages && party && Boolean(roomId) && (!landscape || chatOpen || !playerReady), account.session?.account.id, account.session?.account.nickname);
   const messagePositions = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages]);
+  const newestFirstMessages = useMemo(
+    () => messages.filter((message) => message.kind === chatTab).reverse(),
+    [messages, chatTab],
+  );
+  const [loadedGifIds, setLoadedGifIds] = useState<Set<string>>(() => new Set());
+  const gifMessagesToLoad = useMemo(
+    () => newestFirstMessages.filter((message) => message.attachment?.type === 'gif' && !loadedGifIds.has(message.id)),
+    [newestFirstMessages, loadedGifIds],
+  );
+  const newestFirstIndexById = useMemo(
+    () => new Map(newestFirstMessages.map((message, index) => [message.id, index])),
+    [newestFirstMessages],
+  );
   const lastOwnMessageId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'chat' && message.accountId === account.session?.account.id)?.id,
     [messages, account.session?.account.id]);
   const playbackSource = selectedSource ? getPlaybackSource(selectedSource) : undefined;
   const partyUrl = playbackSource ? selectedSource : undefined;
   const inPlayback = party && Boolean(partyUrl);
   const expanded = inPlayback && landscape;
-  const chatVisible = inPlayback && (!expanded || chatOpen);
+  const chatVisible = party && Boolean(roomId) && (!expanded || chatOpen);
   const chatPaneVisible = chatVisible || (expanded && landscapeChat === 'closing');
-  const typingInChat = chatPaneVisible && keyboardVisible;
+  useLayoutEffect(() => {
+    if (chatPaneVisible) chatScrollY.setValue(0);
+  }, [roomId, chatTab, chatPaneVisible, chatScrollY]);
+  const typingInChat = showChatMessages && chatPaneVisible && keyboardVisible;
   const keepLandscapePlayerFrame = expanded && gifPickerVisible && gifSearchOpen && keyboardVisible && stableContentHeight.current > 0;
-  const showDock = !expanded && !keyboardVisible && (tab !== 'Browser' || browserHomeLoaded);
-  const dockTint = Platform.OS === 'android'
-    ? mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'
-    : mode;
+  const showDock = !expanded && !keyboardVisible;
   const dockInset = showDock ? dockClearance : 0;
   const landscapeChatWidth = Math.max(220, width * 0.35);
-  const dockWidth = Math.max(0, Math.min(320, width - insets.left - insets.right - 64));
-  const tabWidth = (dockWidth - 12) / tabs.length;
+  const dockWidth = Math.max(0, Math.min(250, width - insets.left - insets.right - 56));
+  const tabWidth = (dockWidth - dockPadding * 2) / tabs.length;
   const [gifResultsWidth, setGifResultsWidth] = useState(0);
   const gifRowHeight = 126;
   const gifRows = useMemo(() => {
@@ -343,23 +435,21 @@ function WatchParty() {
   }, [partyUrl, sourceVersion, playerAttempt, playerReady, loadFailed]);
 
   useEffect(() => {
-    if (!typingInChat) return;
-    const frame = requestAnimationFrame(() => chatList.current?.scrollToEnd({ animated: false }));
-    return () => cancelAnimationFrame(frame);
-  }, [typingInChat]);
+    if (!browserBusy) return;
+    const timeout = setTimeout(() => {
+      setBrowserLoadPhase((phase) => phase === 'settled' ? phase : 'timeout');
+    }, 20_000);
+    return () => clearTimeout(timeout);
+  }, [browserBusy]);
 
   useEffect(() => {
-    if (!messages.length || !chatAtBottom.current) return;
-    const frame = requestAnimationFrame(() => chatList.current?.scrollToEnd({ animated: true }));
-    return () => cancelAnimationFrame(frame);
-  }, [messages.length]);
-
-  useEffect(() => {
+    sendButtonProgress.setValue(0);
+    if (!hasDraft) return;
     const animation = Animated.timing(sendButtonProgress, {
-      toValue: hasDraft ? 1 : 0,
-      duration: 220,
+      toValue: 1,
+      duration: 240,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
       isInteraction: false,
     });
     animation.start();
@@ -465,8 +555,9 @@ function WatchParty() {
   useEffect(() => {
     if (tab !== 'Browser') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!browserCanGoBack.current) return false;
-      browserView.current?.goBack();
+      const view = browserView.current;
+      if (!view || !browserCanGoBack.current) return false;
+      view.goBack();
       return true;
     });
     return () => subscription.remove();
@@ -535,7 +626,7 @@ function WatchParty() {
     } finally {
       changingOrientation.current = false;
     }
-  }, [inPlayback, landscape]);
+  }, [inPlayback, landscape, requestedLandscape]);
 
   useEffect(() => {
     if (!party) return;
@@ -572,7 +663,7 @@ function WatchParty() {
       setDraft('');
       setLandscapeChat('closed');
       setRoomId(id);
-    }
+    } else if (id && roomError) retryJoinRoom();
     if (id) setTab('Party');
   }
 
@@ -580,20 +671,70 @@ function WatchParty() {
     if (!send(draft)) return;
     sendTyping(false);
     setDraft('');
-    chatList.current?.scrollToEnd({ animated: true });
+    setDraftContentHeight(0);
+    chatList.current?.scrollToOffset({ offset: 0, animated: false });
+  }
+
+  function selectChatTab(kind: (typeof chatTabs)[number]['kind']) {
+    if (chatTab === kind) return;
+    if (kind === 'activity') {
+      Keyboard.dismiss();
+      sendTyping(false);
+      setQuickMessagesOpen(false);
+      setGifPickerVisible(false);
+      setReactionPicker(undefined);
+    }
+    setChatTab(kind);
   }
 
   function sendQuickMessage(message: string) {
     if (!send(message)) return;
     sendTyping(false);
     setQuickMessagesOpen(false);
-    chatList.current?.scrollToEnd({ animated: true });
+    chatList.current?.scrollToOffset({ offset: 0, animated: false });
   }
 
   function sendGifMessage(gif: GifAttachment) {
     if (!sendGif(gif)) return;
     setGifPickerVisible(false);
-    chatList.current?.scrollToEnd({ animated: true });
+    // Inverted chat lists keep the newest message at offset 0.
+    chatList.current?.scrollToOffset({ offset: 0, animated: false });
+  }
+
+  function setMessageAnchor(id: string, view: ComponentRef<typeof Pressable> | null) {
+    if (view) messageAnchors.current.set(id, view);
+    else messageAnchors.current.delete(id);
+  }
+
+  function openReactionPicker(messageId: string, ownMessage: boolean) {
+    const pane = chatPane.current;
+    const anchor = messageAnchors.current.get(messageId);
+    if (!pane || !anchor) return;
+
+    pane.measureInWindow((paneX, paneY, paneWidth, paneHeight) => {
+      anchor.measureInWindow((x, y, width, height) => {
+        if (!width || !height || chatPane.current !== pane || messageAnchors.current.get(messageId) !== anchor) return;
+        const desiredLeft = x - paneX + (ownMessage ? width - reactionPickerWidth : 0);
+        const left = Math.max(4, Math.min(desiredLeft, paneWidth - reactionPickerWidth - 4));
+        const top = Math.max(4, Math.min(y - paneY - reactionPickerHeight - 5, paneHeight - reactionPickerHeight - 4));
+        setReactionPicker({ messageId, left, top });
+      });
+    });
+  }
+
+  function setGifSearchMode(open: boolean) {
+    Keyboard.dismiss();
+    setGifQuery('');
+    setGifCategory(open ? null : 'trending');
+    const cached = restoreGifResultsFromCache(open ? '' : gifResultsCacheKey(gifPlatform, true, ''));
+    setGifLoading(Boolean(account.session?.token && !open && !cached));
+    setGifError('');
+    setGifSearchOpen(open);
+  }
+
+  function closeGifPicker() {
+    if (gifSearchOpen) Keyboard.dismiss();
+    setGifPickerVisible(false);
   }
 
   function confirmLeaveRoom() {
@@ -604,20 +745,8 @@ function WatchParty() {
     ]);
   }
 
-  function renderPageError(code: number, description: string, retry: () => void) {
-    return (
-      <View style={styles.error}>
-        <Text style={styles.heading}>Không tải được trang</Text>
-        <Text style={styles.hint}>{code} · {description}</Text>
-        <Pressable accessibilityRole="button" style={styles.retry} onPress={retry}>
-          <Text style={styles.label}>Thử lại</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
   function reloadBrowserHome() {
-    setBrowserHomeLoaded(false);
+    setBrowserLoadPhase('loading');
     browserView.current?.reload();
   }
 
@@ -629,7 +758,7 @@ function WatchParty() {
       <View ref={contentBounds} collapsable={false}
         style={[styles.content, keepLandscapePlayerFrame && { flex: 0, flexShrink: 0, height: stableContentHeight.current }]}
         onTouchStart={() => {
-          if (reactionPickerMessageId) setReactionPickerMessageId(undefined);
+          if (reactionPicker) setReactionPicker(undefined);
           if (quickMessagesOpen) setQuickMessagesOpen(false);
         }}
         onLayout={({ nativeEvent }) => {
@@ -638,7 +767,7 @@ function WatchParty() {
         }}>
         <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios' && !chatPaneVisible}
           style={[styles.content, !chatPaneVisible && keyboardVisible && keyboardOverlap > 0 && { paddingBottom: keyboardOverlap }]}>
-          <BlurTargetView ref={setDockBackdrop} style={styles.content}>
+          <View style={styles.content}>
             <View
               collapsable={false}
               pointerEvents="none"
@@ -649,15 +778,18 @@ function WatchParty() {
             )}
 
             <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
-              <WebView<unknown>
+              {browserLoadPhase === 'timeout' ? (
+                <PageLoadError description="Trang mất quá lâu để phản hồi." retry={reloadBrowserHome} styles={styles} />
+              ) : <WebView<unknown>
                 ref={browserView}
                 source={{ uri: vieFlix.home }}
+                style={styles.browserWebView}
                 originWhitelist={['https://*']}
                 sharedCookiesEnabled
                 injectedJavaScriptBeforeContentLoaded={vieFlixPageScript}
                 injectedJavaScript={vieFlixBrowserScript}
-                onLoadEnd={() => setBrowserHomeLoaded(true)}
-                onError={() => setBrowserHomeLoaded(true)}
+                renderLoading={() => <></>}
+                onLoadEnd={() => setBrowserLoadPhase((phase) => phase === 'timeout' ? phase : 'settled')}
                 onNavigationStateChange={({ canGoBack }) => { browserCanGoBack.current = canGoBack; }}
                 onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
                   if (!isTopFrame) return true;
@@ -668,6 +800,20 @@ function WatchParty() {
                 }}
                 onMessage={({ nativeEvent }) => {
                   if (!vieFlix.siteUrlPattern.test(nativeEvent.url)) return;
+                  if (nativeEvent.data.startsWith(browsePullPrefix)) {
+                    const distance = Number(nativeEvent.data.slice(browsePullPrefix.length));
+                    if (tab === 'Browser' && browserLoadPhase === 'settled' && Number.isFinite(distance)) {
+                      browserPull.setValue(Math.max(0, distance));
+                    }
+                    return;
+                  }
+                  if (nativeEvent.data === 'watch-party-browse-refresh') {
+                    if (tab === 'Browser' && browserLoadPhase === 'settled') {
+                      setBrowserLoadPhase('refreshing');
+                      browserView.current?.reload();
+                    }
+                    return;
+                  }
                   try {
                     const selection = JSON.parse(nativeEvent.data);
                     if (typeof selection?.url === 'string') openPlaybackPage(selection.url, selection.userAction === true);
@@ -675,15 +821,25 @@ function WatchParty() {
                     openPlaybackPage(nativeEvent.data, false);
                   }
                 }}
-                renderError={(_domain, code, description) => renderPageError(code, description, reloadBrowserHome)}
-              />
+                renderError={(_domain, code, description) => (
+                  <PageLoadError description={`${code} · ${description}`} retry={reloadBrowserHome} styles={styles} />
+                )}
+              />}
+              {tab === 'Browser' && browserLoading && (
+                <View pointerEvents="none" style={styles.browserLoadingIndicator}>
+                  <LoadingIndicator size="large" accessibilityLabel="Đang tải trang phim" />
+                </View>
+              )}
+              {tab === 'Browser' && (browserLoadPhase === 'settled' || browserRefreshing) && (
+                <PullRefreshIndicator pull={browserPull} refreshing={browserRefreshing} label="Đang làm mới trang phim" />
+              )}
             </View>
               <KeyboardAvoidingView
                 behavior="padding"
                 enabled={chatPaneVisible && !gifPickerVisible}
                 style={[styles.content, expanded && styles.horizontal, !party && styles.hidden]}
             >
-              {party && !partyUrl && <PartyLobby
+              {party && !roomId && <PartyLobby
                 token={account.session?.token}
                 roomId={roomId}
                 presence={presence}
@@ -695,6 +851,26 @@ function WatchParty() {
                 onBrowse={() => setTab('Browser')}
                 onProfile={() => setTab('Profile')}
               />}
+              {party && roomId && !partyUrl && (
+                <View style={[styles.video, styles.waitingPlayer, {
+                  flex: 0,
+                  height: Math.min(width * 9 / 16, Math.max(160, contentHeight * 0.5)),
+                }]}>
+                  <View style={styles.waitingPlayerContent}>
+                    {connected ? (
+                      <>
+                        <Feather name="film" size={30} color={colors.muted} />
+                        <Text style={styles.waitingPlayerTitle}>Chưa chọn phim</Text>
+                        <Text style={styles.waitingPlayerHint}>Chọn phim để bắt đầu xem cùng phòng này.</Text>
+                        <Pressable accessibilityRole="button" onPress={() => setTab('Browser')} style={styles.waitingPlayerAction}>
+                          <Feather name="search" size={17} color={colors.onBrand} />
+                          <Text style={styles.waitingPlayerActionText}>Chọn phim</Text>
+                        </Pressable>
+                      </>
+                    ) : <PlayerLoadingPlaceholder styles={styles} />}
+                  </View>
+                </View>
+              )}
               {partyUrl && <View style={[styles.video, inPlayback && !expanded && { flex: 0, flexShrink: 1, height: width * 9 / 16 }]}>
                 {partyUrl && <WebView<unknown>
                   ref={partyView}
@@ -723,7 +899,9 @@ function WatchParty() {
                     setLoadFailed(true);
                     console.warn('WebView load failed', { code, description, url });
                   }}
-                  renderError={(_domain, code, description) => renderPageError(code, description, () => partyView.current?.reload())}
+                  renderError={(_domain, code, description) => (
+                    <PageLoadError description={`${code} · ${description}`} retry={() => partyView.current?.reload()} styles={styles} />
+                  )}
                   onMessage={({ nativeEvent }) => {
                     if (!playbackSource?.siteUrlPattern.test(nativeEvent.url)) return;
                     if (nativeEvent.data.startsWith('party-episode:') && inPlayback) {
@@ -774,16 +952,14 @@ function WatchParty() {
                         </Pressable>
                       </>
                     ) : (
-                      <>
-                        <ActivityIndicator color={colors.loading} size="large" />
-                      </>
+                      <PlayerLoadingPlaceholder styles={styles} />
                     )}
                   </View>
                 )}
               </View>}
 
               {chatPaneVisible && (
-                <ChatPane visible={chatVisible} animatedProgress={expanded ? chatTransitionProgress : undefined} style={[
+                <ChatPane paneRef={chatPane} visible={chatVisible} animatedProgress={expanded ? chatTransitionProgress : undefined} style={[
                   styles.chat,
                   expanded && { flex: 0, width: landscapeChatWidth, alignSelf: 'flex-start' },
                   typingInChat && styles.chatTyping,
@@ -791,75 +967,105 @@ function WatchParty() {
                   !!dockInset && { paddingBottom: dockInset },
                   expanded && styles.chatLandscape,
                 ]} onTouchStart={() => {
-                  if (reactionPickerMessageId) setReactionPickerMessageId(undefined);
+                  if (reactionPicker) setReactionPicker(undefined);
                   if (quickMessagesOpen) setQuickMessagesOpen(false);
                 }}>
-                  {!expanded && !typingInChat && (
+                  {!expanded && !keyboardVisible && (
                     <View style={styles.chatHeader}>
-                      <View style={styles.chatHeadingGroup}>
-                        <View style={styles.chatRoomDetails}>
-                          {(connected || roomError) && <Text numberOfLines={1} style={styles.chatTitle}>{presence?.name || roomId}</Text>}
-                          <View style={styles.chatStatusRow}>
-                            {connected || roomError
-                              ? <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : styles.chatStatusOffline]} />
-                              : <ActivityIndicator size="small" color={colors.warning} />}
-                            <Text style={styles.chatStatusText}>{presence ? presence.memberCount + ' \u0111ang xem' : connected ? '\u0110\u00e3 k\u1ebft n\u1ed1i' : roomError ? 'M\u1ea5t k\u1ebft n\u1ed1i' : '\u0110ang k\u1ebft n\u1ed1i'}</Text>
-                          </View>
+                      <View style={styles.chatRoomDetails}>
+                        {(connected || roomError) && <Text numberOfLines={1} style={styles.chatTitle}>{presence?.name || roomId}</Text>}
+                        <View style={styles.chatStatusRow}>
+                          {connected || roomError
+                            ? <View style={[styles.chatStatusDot, connected ? styles.chatStatusOnline : styles.chatStatusOffline]} />
+                            : <ActivityIndicator size="small" color={colors.warning} />}
+                          <Text numberOfLines={1} style={styles.chatStatusText}>{presence ? presence.memberCount + ' \u0111ang xem' : connected ? '\u0110\u00e3 k\u1ebft n\u1ed1i' : roomError ? 'M\u1ea5t k\u1ebft n\u1ed1i' : '\u0110ang k\u1ebft n\u1ed1i'}</Text>
                         </View>
+                      </View>
+                      <View accessibilityRole="tablist" style={styles.chatTabs}>
+                        <Animated.View pointerEvents="none" style={[styles.chatTabIndicator, {
+                          transform: [{ translateX: chatTabIndicator.interpolate({ inputRange: [0, 1], outputRange: [0, 32] }) }],
+                        }]} />
+                        {chatTabs.map(({ kind, label, icon }) => {
+                          const selected = chatTab === kind;
+                          const hasUnread = kind === 'chat' && !selected && unread > 0;
+                          return (
+                            <Pressable key={kind} accessibilityRole="tab" accessibilityState={{ selected }}
+                              accessibilityLabel={hasUnread ? `${label}, ${unread} tin chưa đọc` : label}
+                              style={[styles.chatTab, selected && styles.chatTabSelected]} onPress={() => selectChatTab(kind)}>
+                              <Feather name={icon} size={19} color={selected ? colors.text : colors.muted} />
+                              {hasUnread && <View style={styles.chatTabUnread} />}
+                            </Pressable>
+                          );
+                        })}
                       </View>
                       {!!roomId && (
                         <>
-                          <Pressable accessibilityRole="button"
-                            accessibilityLabel={showActivityLogs ? 'Chỉ hiển thị tin nhắn' : 'Hiển thị cả nhật ký hoạt động'}
-                            style={[styles.chatFilter, !showActivityLogs && styles.chatFilterActive]}
-                            onPress={() => setShowActivityLogs((show) => !show)}>
-                            <Feather name={showActivityLogs ? 'list' : 'message-circle'} size={17} color={showActivityLogs ? colors.muted : colors.accent} />
-                          </Pressable>
                           <Pressable accessibilityRole="button" accessibilityLabel="Chia sẻ mã phòng" style={styles.chatAction} onPress={() => { void shareRoom(roomId); }}>
-                            <Feather name="share-2" size={17} color={colors.muted} />
+                            <Feather name="share-2" size={20} color={colors.muted} />
                           </Pressable>
                           <Pressable accessibilityRole="button" accessibilityLabel="Thoát phòng" style={styles.chatAction} onPress={confirmLeaveRoom}>
-                            <Feather name="log-out" size={17} color={colors.muted} />
+                            <Feather name="log-out" size={20} color={colors.muted} />
                           </Pressable>
                         </>
                       )}
                     </View>
                   )}
                   {!connected && !!roomError && <Text style={styles.chatConnectionHint}>{roomError}</Text>}
-                  <ScrollView
+                  <ChatGradientViewport.Provider value={chatGradient}>
+                  <View pointerEvents="none" style={styles.gifPreloader}>
+                    {gifMessagesToLoad.map((message) => (
+                      <Image key={message.id} source={{ uri: message.attachment!.url }} autoplay
+                        onLoad={() => setLoadedGifIds((current) => current.has(message.id) ? current : new Set(current).add(message.id))}
+                        style={styles.gifPreloadImage} />
+                    ))}
+                  </View>
+                  <Animated.FlatList
+                    key={`${roomId}:${chatTab}`}
                     ref={chatList}
+                    data={newestFirstMessages}
+                    inverted
+                    CellRendererComponent={ChatGradientCell}
+                    onLayout={(event) => setChatViewportHeight(event.nativeEvent.layout.height)}
+                    onScroll={trackChatScroll}
+                    scrollEventThrottle={16}
+                    onScrollBeginDrag={() => setReactionPicker(undefined)}
+                    maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 48 }}
+                    keyExtractor={(message) => message.clientMessageId ?? message.id}
                     showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
                     style={styles.messages}
-                    contentContainerStyle={[styles.messagesContent, !messages.length && styles.messagesEmptyContent]}
-                    onLayout={typingInChat ? () => chatList.current?.scrollToEnd({ animated: false }) : undefined}
-                    onScroll={({ nativeEvent }) => {
-                      const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-                      chatAtBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 48;
-                    }}
-                    scrollEventThrottle={100}
-                    onContentSizeChange={() => {
-                      if (chatAtBottom.current) chatList.current?.scrollToEnd({ animated: false });
-                    }}
-                  >
-                    {!messages.length ? (
-                      <View style={styles.chatEmpty}>
-                        <View style={styles.chatEmptyIcon}><Feather name="message-square" size={20} color={colors.accent} /></View>
-                        <Text style={styles.chatEmptyTitle}>Bắt đầu cuộc trò chuyện</Text>
-                        <Text style={styles.chatEmptyHint}>Tin nhắn và hoạt động xem phim sẽ hiện ở đây.</Text>
+                    contentContainerStyle={[styles.messagesContent, !newestFirstMessages.length && styles.messagesEmptyContent]}
+                    ListEmptyComponent={!newestFirstMessages.length ? !historyLoaded ? (
+                      <View style={styles.chatLoadingPlaceholder} accessibilityLabel="Đang tải tin nhắn">
+                        <View style={[styles.chatLoadingBubble, { width: '58%' }]} />
+                        <View style={[styles.chatLoadingBubble, styles.chatLoadingBubbleOwn, { width: '42%' }]} />
+                        <View style={[styles.chatLoadingBubble, { width: '70%' }]} />
                       </View>
-                    ) : messages.filter((message) => showActivityLogs || message.kind !== 'activity').map((message, index, visibleMessages) => {
+                    ) : (
+                      <View style={styles.chatEmpty}>
+                        <View style={styles.chatEmptyIcon}><Feather name={showChatMessages ? 'message-circle' : 'list'} size={22} color={colors.accent} /></View>
+                        <Text style={styles.chatEmptyTitle}>{showChatMessages ? 'Bắt đầu cuộc trò chuyện' : 'Chưa có hoạt động'}</Text>
+                        {!showChatMessages && <Text style={styles.chatEmptyHint}>Khi có người vào phòng hoặc đổi tập, hoạt động sẽ hiện ở đây.</Text>}
+                      </View>
+                    ) : undefined}
+                    renderItem={({ item: message }) => {
+                      if (message.attachment?.type === 'gif' && !loadedGifIds.has(message.id)) return null;
                       const activity = message.kind === 'activity';
                       const ownMessage = !activity && message.accountId === account.session?.account.id;
                       const timestamp = new Date(message.createdAt);
-                      const previousMessage = index > 0 ? visibleMessages[index - 1] : undefined;
-                      const previousTimestamp = index > 0 ? new Date(visibleMessages[index - 1].createdAt) : undefined;
-                      const nextMessage = index + 1 < visibleMessages.length ? visibleMessages[index + 1] : undefined;
-                      const nextTimestamp = index + 1 < visibleMessages.length ? new Date(visibleMessages[index + 1].createdAt) : undefined;
+                      const messageIndex = newestFirstIndexById.get(message.id) ?? -1;
+                      const previousMessage = newestFirstMessages[messageIndex + 1];
+                      const previousTimestamp = previousMessage ? new Date(previousMessage.createdAt) : undefined;
+                      const nextMessage = newestFirstMessages[messageIndex - 1];
+                      const messageTime = timestamp.getTime();
+                      const previousTime = previousTimestamp?.getTime();
+                      const nextTimestamp = nextMessage ? new Date(nextMessage.createdAt) : undefined;
+                      const nextTime = nextTimestamp?.getTime();
+                      const messageMinute = Math.floor(messageTime / 60_000);
                       const sameSenderGroup = !activity && previousMessage?.kind === 'chat' && previousMessage.accountId === message.accountId &&
-                        !!previousTimestamp && timestamp.getTime() - previousTimestamp.getTime() <= 2 * 60 * 1000;
+                        previousTime !== undefined && Math.floor(previousTime / 60_000) === messageMinute;
                       const nextSameSenderGroup = !activity && nextMessage?.kind === 'chat' && nextMessage.accountId === message.accountId &&
-                        !!nextTimestamp && nextTimestamp.getTime() - timestamp.getTime() <= 2 * 60 * 1000;
+                        nextTime !== undefined && Math.floor(nextTime / 60_000) === messageMinute;
                       const showTime = !previousTimestamp ||
                         timestamp.getFullYear() !== previousTimestamp.getFullYear() ||
                         timestamp.getMonth() !== previousTimestamp.getMonth() ||
@@ -869,11 +1075,11 @@ function WatchParty() {
                       const time = timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                       if (activity) {
                         return (
-                          <View key={message.id} style={styles.chatMessageGroup}>
+                          <View style={styles.chatMessageGroup}>
                             {showTime && <Text style={styles.chatTimestampDivider}>{time}</Text>}
                             <View style={styles.activityMessageRow}>
                               <View style={styles.activityMessage}>
-                                <Feather name="activity" size={13} color={colors.accent} />
+                                <Feather name="activity" size={15} color={colors.accent} />
                                 <Text style={styles.activityMessageText}><Text style={styles.activitySender}>{message.nickname} </Text>{message.content}</Text>
                               </View>
                             </View>
@@ -886,64 +1092,56 @@ function WatchParty() {
                         ? Math.max(0.5, Math.min(2.5, message.attachment!.width / message.attachment!.height))
                         : 1.5;
                       const chatGifWidth = Math.min(160, 140 * gifAspectRatio);
-                      const groupedBubbleStyle = sameSenderGroup
-                        ? ownMessage
-                          ? nextSameSenderGroup ? styles.chatBubbleOwnGroupMiddle : styles.chatBubbleOwnGroupEnd
-                          : nextSameSenderGroup ? styles.chatBubbleOtherGroupMiddle : styles.chatBubbleOtherGroupEnd
-                        : nextSameSenderGroup
-                          ? ownMessage ? styles.chatBubbleOwnGroupStart : styles.chatBubbleOtherGroupStart
-                          : undefined;
                       const messagePosition = messagePositions.get(message.id) ?? -1;
                       const seenByCount = readReceipts.filter((receipt) => receipt.accountId !== message.accountId &&
                         (messagePositions.get(receipt.lastReadEventId) ?? -1) >= messagePosition).length;
                       return (
-                        <View key={message.id} style={[styles.chatMessageGroup, sameSenderGroup && !showTime && styles.chatMessageGroupContinued]}>
+                        <View style={[styles.chatMessageGroup, sameSenderGroup && !showTime && styles.chatMessageGroupContinued]}>
                           {showTime && <Text style={styles.chatTimestampDivider}>{time}</Text>}
-                          <View style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn, reactionPickerMessageId === message.id && styles.chatMessageRowActive]}>
+                          <View style={[styles.chatMessageRow, ownMessage && styles.chatMessageRowOwn]}>
                             <View style={[styles.chatMessageBody, ownMessage && styles.chatMessageBodyOwn]}>
                               {!ownMessage && !sameSenderGroup && <Text style={styles.chatSender}>{message.nickname}</Text>}
                               <View style={styles.chatMessageLine}>
                               {gifMessage ? (
-                                <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
-                                  onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
+                                <Pressable ref={(view) => setMessageAnchor(message.id, view)}
+                                  accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
+                                  onLongPress={() => openReactionPicker(message.id, ownMessage)}
                                   style={[styles.gifMessage, ownMessage && styles.gifMessageOwn]}>
                                   <Image source={{ uri: message.attachment!.url }} contentFit="contain" autoplay
                                     style={[styles.chatGif, { width: chatGifWidth, height: chatGifWidth / gifAspectRatio }]}
                                     accessibilityLabel={message.attachment!.title || 'GIF'} />
                                 </Pressable>
                               ) : (
-                                <Pressable accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
-                                  onLongPress={() => setReactionPickerMessageId((current) => current === message.id ? undefined : message.id)}
-                                  style={[styles.chatBubble, ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther, groupedBubbleStyle, emojiMessage && styles.chatEmojiBubble]}>
-                                  <Text style={[styles.chatMessageText, emojiMessage && styles.chatEmojiText]}>{message.content}</Text>
+                                <Pressable ref={(view) => setMessageAnchor(message.id, view)}
+                                  accessibilityRole="button" accessibilityLabel="Nhấn giữ để thả cảm xúc" delayLongPress={300}
+                                  onLongPress={() => openReactionPicker(message.id, ownMessage)}
+                                  style={[
+                                    styles.chatBubble,
+                                    ownMessage ? styles.chatBubbleOwn : styles.chatBubbleOther,
+                                    !emojiMessage && sameSenderGroup && (ownMessage ? styles.chatBubbleOwnGroupTop : styles.chatBubbleOtherGroupTop),
+                                    !emojiMessage && nextSameSenderGroup && (ownMessage ? styles.chatBubbleOwnGroupBottom : styles.chatBubbleOtherGroupBottom),
+                                    emojiMessage && styles.chatEmojiBubble,
+                                  ]}>
+                                  {ownMessage && !emojiMessage && <ChatBubbleGradient />}
+                                  <Text style={[styles.chatMessageText, ownMessage && !emojiMessage && styles.chatOwnMessageText, emojiMessage && styles.chatEmojiText]}>{message.content}</Text>
                                 </Pressable>
                               )}
                               </View>
                             {!!message.reactions?.length && <AnimatedReactionBar style={[styles.reactionRow, ownMessage && styles.reactionRowOwn]}>
-                              {(message.reactions ?? []).map((reaction) => (
-                                <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`Cảm xúc ${reaction.emoji}`}
-                                  onPress={() => sendReaction(message.id, reaction.emoji)}
-                                  style={[styles.reactionChip, reaction.accountIds.includes(account.session?.account.id ?? '') && styles.reactionChipSelected]}>
-                                  <Text style={styles.reactionEmoji}>{reaction.emoji}</Text>
-                                </Pressable>
-                              ))}
+                              {message.reactions.map((reaction) => {
+                                const selected = reaction.accountIds.includes(account.session?.account.id ?? '');
+                                return (
+                                  <Pressable key={reaction.emoji} accessibilityRole="button" accessibilityLabel={`Cảm xúc ${reaction.emoji}`}
+                                    accessibilityState={{ selected }} onPress={() => sendReaction(message.id, reaction.emoji)}
+                                    style={[styles.reactionChip, selected && styles.reactionChipSelected]}>
+                                    <Text style={styles.reactionEmoji}>{reaction.emoji}</Text>
+                                  </Pressable>
+                                );
+                              })}
                             </AnimatedReactionBar>}
-                            {reactionPickerMessageId === message.id && (
-                              <AnimatedReactionBar style={[styles.reactionPicker, ownMessage && styles.reactionPickerOwn]}>
-                                {['👍', '👌', '🤣', '😮', '😢', '🔥'].map((emoji, index) => (
-                                  <AnimatedStaggeredItem key={emoji} index={index}>
-                                    <Pressable accessibilityRole="button" accessibilityLabel={`Thả ${emoji}`}
-                                      onPress={() => { sendReaction(message.id, emoji); setReactionPickerMessageId(undefined); }}
-                                      style={styles.reactionOption}>
-                                      <Text style={styles.reactionOptionText}>{emoji}</Text>
-                                    </Pressable>
-                                  </AnimatedStaggeredItem>
-                                ))}
-                              </AnimatedReactionBar>
-                            )}
                             {ownMessage && message.id === lastOwnMessageId && (
                               <View style={styles.chatReadStatus}>
-                                <Feather name={seenByCount ? 'check-circle' : 'check'} size={12} color={seenByCount ? colors.accent : colors.muted} />
+                                <Feather name={seenByCount ? 'check-circle' : 'check'} size={14} color={seenByCount ? colors.accent : colors.muted} />
                                 <Text style={styles.chatReadStatusText}>{seenByCount ? 'Đã xem' : 'Đã gửi'}</Text>
                               </View>
                             )}
@@ -951,14 +1149,15 @@ function WatchParty() {
                           </View>
                         </View>
                       );
-                    })}
-                  </ScrollView>
-                  {!!typingUsers.length && <Text numberOfLines={1} style={styles.typingIndicator}>
+                    }}
+                  />
+                  </ChatGradientViewport.Provider>
+                  {showChatMessages && !!typingUsers.length && <Text numberOfLines={1} style={styles.typingIndicator}>
                     {typingUsers.length === 1
                       ? `${typingUsers[0].nickname} đang nhập...`
                       : `${typingUsers[0].nickname} và ${typingUsers.length - 1} người đang nhập...`}
                   </Text>}
-                  {quickMessagesOpen && !typingInChat && quickMessages.length > 0 && (
+                  {showChatMessages && !hasDraft && quickMessagesOpen && !typingInChat && quickMessages.length > 0 && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
                       onTouchStart={(event) => event.stopPropagation()}
                       pointerEvents="box-none"
@@ -974,69 +1173,87 @@ function WatchParty() {
                         ))}
                     </ScrollView>
                   )}
-                  <View style={styles.composer}>
+                  {showChatMessages && <View style={styles.composer}>
                     <View style={styles.composerField}>
                     <TextInput
                       keyboardAppearance={mode}
                       accessibilityLabel="Tin nhắn"
                       value={draft}
-                      onChangeText={(text) => { setDraft(text); sendTyping(Boolean(text.trim())); }}
+                      onChangeText={(text) => {
+                        const typing = Boolean(text.trim());
+                        setDraft(text);
+                        if (!text) setDraftContentHeight(0);
+                        if (typing && quickMessagesOpen) setQuickMessagesOpen(false);
+                        sendTyping(typing);
+                      }}
                       onBlur={() => sendTyping(false)}
                       placeholder={'Nhắn tin'}
                       placeholderTextColor={colors.muted}
                       editable={connected}
                       maxLength={1000}
                       disableFullscreenUI
-                      submitBehavior="submit"
-                      onSubmitEditing={sendDraft}
-                      style={styles.composerInput}
+                      multiline
+                      submitBehavior="newline"
+                      onContentSizeChange={({ nativeEvent }) => setDraftContentHeight(Math.ceil(nativeEvent.contentSize.height))}
+                      style={[styles.composerInput, {
+                        height: composerInputHeight,
+                        textAlignVertical: composerInputHeight > composerMinHeight ? 'top' : 'center',
+                      }]}
                     />
-                    <Pressable accessibilityRole="button" accessibilityLabel="Tìm GIF" style={styles.gifButton}
-                      disabled={!connected} onPress={() => {
-                        sendTyping(false);
-                        setGifQuery('');
-                        setGifCategory('trending');
-                        setGifSearchOpen(false);
-                        const cached = restoreGifResultsFromCache(gifResultsCacheKey(gifPlatform, true, ''));
-                        setGifLoading(Boolean(account.session?.token && !cached));
-                        setGifError('');
-                        setGifPickerVisible(true);
-                      }}>
-                      <Text style={[styles.gifButtonText, !connected && styles.quickMessageDisabled]}>GIF</Text>
-                    </Pressable>
-                    <Pressable accessibilityRole="button"
-                      accessibilityLabel={quickMessagesOpen ? 'Đóng tin nhắn nhanh' : 'Mở tin nhắn nhanh'}
-                      accessibilityState={{ expanded: quickMessagesOpen }}
-                        style={styles.quickMessageToggle}
-                      onTouchStart={(event) => event.stopPropagation()}
-                      onPress={() => setQuickMessagesOpen((open) => !open)}>
-                        <MaterialCommunityIcons name="party-popper" size={19} color={quickMessagesOpen ? colors.brand : colors.muted} />
-                    </Pressable>
-                    <Animated.View
-                      pointerEvents={hasDraft ? 'auto' : 'none'}
-                      accessibilityElementsHidden={!hasDraft}
-                      importantForAccessibility={hasDraft ? 'auto' : 'no-hide-descendants'}
-                      style={{
-                        width: sendButtonProgress.interpolate({ inputRange: [0, 1], outputRange: [0, 36] }),
-                        opacity: sendButtonProgress,
-                        overflow: 'hidden',
-                        transform: [{ translateX: sendButtonProgress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
-                      }}
-                    >
-                      <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" style={styles.chatSend}
-                        disabled={!connected || !hasDraft} onPress={sendDraft}>
-                        <Feather name="send" size={17} style={styles.chatSendIcon} color={connected && hasDraft ? colors.brand : colors.muted} />
-                      </Pressable>
-                    </Animated.View>
+                    <View style={[styles.composerActions, hasDraft && styles.composerSendAction]}>
+                      {hasDraft ? (
+                        <Animated.View style={{
+                          opacity: sendButtonProgress,
+                          transform: [
+                            { rotate: sendButtonProgress.interpolate({ inputRange: [0, 0.8, 1], outputRange: ['-95deg', '0deg', '0deg'] }) },
+                            { scale: sendButtonProgress.interpolate({ inputRange: [0, 0.78, 1], outputRange: [0.5, 1.08, 1] }) },
+                          ],
+                        }}>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn"
+                            style={[styles.chatSend, !connected && styles.chatSendDisabled]} disabled={!connected} onPress={sendDraft}>
+                            <Image source={require('./assets/send-plane.svg')} style={styles.chatSendIcon}
+                              tintColor={connected ? colors.chatOnSend : colors.muted} accessible={false} />
+                          </Pressable>
+                        </Animated.View>
+                      ) : (
+                        <>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Tìm GIF" style={styles.gifButton}
+                            disabled={!connected} onPress={() => {
+                              sendTyping(false);
+                              setGifQuery('');
+                              setGifCategory('trending');
+                              setGifSearchOpen(false);
+                              const cached = restoreGifResultsFromCache(gifResultsCacheKey(gifPlatform, true, ''));
+                              setGifLoading(Boolean(account.session?.token && !cached));
+                              setGifError('');
+                              setGifPickerVisible(true);
+                            }}>
+                            <Text style={[styles.gifButtonText, !connected && styles.quickMessageDisabled]}>GIF</Text>
+                          </Pressable>
+                          <Pressable accessibilityRole="button"
+                            accessibilityLabel={quickMessagesOpen ? 'Đóng tin nhắn nhanh' : 'Mở tin nhắn nhanh'}
+                            accessibilityState={{ expanded: quickMessagesOpen }} style={styles.quickMessageToggle}
+                            onTouchStart={(event) => event.stopPropagation()}
+                            onPress={() => setQuickMessagesOpen((open) => !open)}>
+                            {quickMessagesOpen ? (
+                              <Image source={require('./assets/quick-message-selected.svg')} style={styles.quickMessageIcon}
+                                tintColor={colors.actionAccent} accessible={false} />
+                            ) : (
+                              <Feather name="zap" size={17} color={colors.muted} />
+                            )}
+                          </Pressable>
+                        </>
+                      )}
                     </View>
-                  </View>
-                  <Modal visible={chatVisible && gifPickerVisible} transparent animationType="slide" onRequestClose={() => setGifPickerVisible(false)}>
+                    </View>
+                  </View>}
+                  <Modal visible={showChatMessages && chatVisible && gifPickerVisible} transparent animationType="slide" onRequestClose={closeGifPicker}>
                     <View style={styles.gifModalBackdrop} onLayout={({ nativeEvent }) => {
                       if (!gifSearchOpen && !keyboardVisible && Math.abs(gifModalBaseHeight - nativeEvent.layout.height) > 1) {
                         setGifModalBaseHeight(nativeEvent.layout.height);
                       }
                     }}>
-                      <Pressable accessibilityRole="button" accessibilityLabel="Đóng tìm GIF" style={StyleSheet.absoluteFill} onPress={() => setGifPickerVisible(false)} />
+                      <Pressable accessibilityRole="button" accessibilityLabel="Đóng bảng GIF" style={StyleSheet.absoluteFill} onPress={closeGifPicker} />
                       <View style={[
                         styles.gifSheet,
                         expanded && styles.gifSheetLandscape,
@@ -1051,18 +1268,9 @@ function WatchParty() {
                         expanded && { paddingHorizontal: 10, paddingTop: insets.top + 12, paddingBottom: 0 },
                       ]}>
                         <View style={styles.gifCategoryRow}>
-                          <Pressable accessibilityRole="button" accessibilityLabel={gifSearchOpen ? 'Đóng tìm kiếm' : 'Tìm kiếm GIF'}
-                            onPress={() => {
-                              Keyboard.dismiss();
-                              const returnToTrending = gifSearchOpen;
-                              setGifQuery('');
-                              setGifCategory(returnToTrending ? 'trending' : null);
-                              const cached = restoreGifResultsFromCache(returnToTrending ? gifResultsCacheKey(gifPlatform, true, '') : '');
-                              setGifLoading(Boolean(account.session?.token && returnToTrending && !cached));
-                              setGifError('');
-                              setGifSearchOpen((open) => !open);
-                          }} hitSlop={12} style={styles.gifSearchToggle}>
-                            <Feather name={gifSearchOpen ? 'x' : 'search'} size={18} color={gifSearchOpen ? colors.muted : colors.brand} />
+                          <Pressable accessibilityRole="button" accessibilityLabel={gifSearchOpen ? 'Danh mục GIF' : 'Tìm kiếm GIF'}
+                            onPress={() => setGifSearchMode(!gifSearchOpen)} hitSlop={12} style={styles.gifSearchToggle}>
+                            <Feather name={gifSearchOpen ? 'smile' : 'search'} size={22} color={gifSearchOpen ? colors.text : colors.actionAccent} />
                           </Pressable>
                           {gifSearchOpen ? (
                             <TextInput autoFocus keyboardAppearance={mode} value={gifQuery} onChangeText={(query) => {
@@ -1088,21 +1296,23 @@ function WatchParty() {
                                   setGifError('');
                                   setGifSearchOpen(false);
                                 }}
-                                style={[styles.gifCategoryTab, selected && styles.gifCategoryTabSelected]}>
-                                {category.icon.family === 'Feather'
-                                  ? <Feather name={category.icon.name} size={18} color={selected ? colors.brand : colors.muted} />
-                                  : <MaterialCommunityIcons name={category.icon.name} size={21} color={selected ? colors.brand : colors.muted} />}
+                                style={styles.gifCategoryTab}>
+                                {selected && <View pointerEvents="none" style={styles.gifCategoryIndicator} />}
+                                {'materialIcon' in category
+                                  ? <MaterialCommunityIcons name={category.materialIcon} size={22} color={selected ? colors.text : colors.muted} />
+                                  : <Feather name={category.icon} size={22} color={selected ? colors.text : colors.muted} />}
                               </Pressable>
                             );
                           })}
                             </ScrollView>
                           )}
-                          <Pressable accessibilityRole="button" accessibilityLabel="Đóng popup GIF"
-                            onPress={() => setGifPickerVisible(false)} style={[styles.gifPopupClose, { backgroundColor: mode === 'dark' ? '#383838' : '#f0f0f0' }]}>
-                            <Feather name="x" size={17} color={colors.muted} />
+                          <Pressable accessibilityRole="button" accessibilityLabel="Đóng bảng GIF"
+                            onPress={closeGifPicker}
+                            style={[styles.gifPopupClose, styles.gifCloseBackground]}>
+                            <Feather name="x" size={22} color={colors.muted} />
                           </Pressable>
                         </View>
-                        {gifLoading && <ActivityIndicator color={colors.loading} style={styles.gifLoading} />}
+                        {gifLoading && <LoadingIndicator style={styles.gifLoading} accessibilityLabel="Đang tải GIF" />}
                         {!!gifError && <Text style={styles.gifError}>{gifError}</Text>}
                         {!gifLoading && !gifError && !gifResults.length && (!gifSearchOpen || !!gifQuery.trim()) && <Text style={styles.gifEmpty}>Không tìm thấy GIF.</Text>}
                         <ScrollView style={styles.gifResultsScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
@@ -1124,52 +1334,58 @@ function WatchParty() {
                             ))}
                           </View>
                         </ScrollView>
-                        {gifLoadingMore && !gifLoading && <ActivityIndicator color={colors.loading} style={styles.gifLoading} />}
+                        {gifLoadingMore && !gifLoading && <LoadingIndicator style={styles.gifLoading} accessibilityLabel="Đang tải thêm GIF" />}
                       </View>
                     </View>
                   </Modal>
+                  {showChatMessages && chatVisible && reactionPicker && messagePositions.has(reactionPicker.messageId) && (
+                    <AnimatedReactionBar style={[styles.reactionPicker, { left: reactionPicker.left, top: reactionPicker.top }]}>
+                      {reactionOptions.map((emoji, index) => (
+                        <AnimatedStaggeredItem key={emoji} index={index}>
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Thả ${emoji}`}
+                            onPress={() => { sendReaction(reactionPicker.messageId, emoji); setReactionPicker(undefined); }}
+                            style={styles.reactionOption}>
+                            <Text style={styles.reactionOptionText}>{emoji}</Text>
+                          </Pressable>
+                        </AnimatedStaggeredItem>
+                      ))}
+                    </AnimatedReactionBar>
+                  )}
                 </ChatPane>
               )}
               </KeyboardAvoidingView>
-          </BlurTargetView>
+          </View>
         </KeyboardAvoidingView>
       </View>
 
       {showDock && (
-        <View style={[styles.dock, { bottom: insets.bottom + 4, width: dockWidth }]}>
+        <View style={[styles.dock, { bottom: insets.bottom + dockBottomGap, width: dockWidth }]}>
           <View style={styles.tabs}>
-            {dockBackdrop && <BlurView blurTarget={blurTarget} intensity={36} tint={dockTint} blurMethod="dimezisBlurViewSdk31Plus" pointerEvents="none" style={StyleSheet.absoluteFill} />}
             <Animated.View pointerEvents="none" style={[
               styles.tabIndicator,
-              { width: tabWidth, transform: [{ translateX: Animated.multiply(tabPosition, tabWidth) }] },
+              { width: Math.max(0, tabWidth - dockIndicatorInset * 2), transform: [{ translateX: Animated.multiply(tabPosition, tabWidth) }] },
             ]} />
             {tabs.map((name) => (
               <Pressable
                 key={name}
                 accessibilityRole="tab"
+                accessibilityLabel={tabLabels[name]}
                 accessibilityState={{ selected: name === tab }}
                 style={styles.tab}
                 onPress={() => setTab(name)}
               >
-                <Feather name={tabIcons[name]} size={17} color={name === tab ? colors.text : colors.muted} />
-                <Text style={[styles.label, name === tab && styles.selectedLabel]}>{name}</Text>
+                {name === 'Party' ? (
+                  <Image source={require('./assets/watch-together.svg')} style={styles.dockIcon}
+                    tintColor={name === tab ? colors.text : colors.muted} accessible={false} />
+                ) : (
+                  <Feather name={tabIcons[name]} size={dockIconSize} color={name === tab ? colors.text : colors.muted} />
+                )}
               </Pressable>
             ))}
           </View>
         </View>
       )}
     </SafeAreaView>
-      <Modal
-        visible={tab === 'Browser' && !browserHomeLoaded}
-        transparent
-        animationType="none"
-        statusBarTranslucent
-        onRequestClose={() => {}}
-      >
-        <View style={[styles.browserLoading, { backgroundColor: mode === 'dark' ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.42)' }]}>
-          <ActivityIndicator color={colors.loading} size="large" />
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -1185,40 +1401,50 @@ export default function App() {
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   appRoot: { flex: 1, backgroundColor: colors.screen },
   screen: { flex: 1, backgroundColor: colors.screen },
-  browserLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  browserWebView: { backgroundColor: colors.screen },
+  browserLoadingIndicator: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   content: { flex: 1 },
   hidden: { display: 'none' },
   horizontal: { flexDirection: 'row' },
   video: { flex: 1, backgroundColor: '#000' },
-  chat: { flex: 1, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 12, backgroundColor: colors.panel },
+  waitingPlayer: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.panel },
+  waitingPlayerContent: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 20 },
+  waitingPlayerTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  waitingPlayerHint: { color: colors.muted, fontSize: 13, textAlign: 'center' },
+  waitingPlayerAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 5, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.brand },
+  waitingPlayerActionText: { color: colors.onBrand, fontSize: 13, fontWeight: '700' },
+  chat: { zIndex: 1, flex: 1, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 12, backgroundColor: colors.panel },
   chatLandscape: { paddingBottom: 4 },
   chatTyping: { minHeight: 58, paddingVertical: 6 },
   chatTypingPortrait: { minHeight: 89, paddingBottom: 37 },
-  chatHeader: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 3, marginBottom: 7 },
-  chatHeadingGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
+  chatHeader: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 7 },
   chatRoomDetails: { flex: 1, minWidth: 0 },
   chatAction: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
-  chatFilter: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: 'transparent' },
-  chatFilterActive: { backgroundColor: 'transparent' },
-  chatSend: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
-  chatSendIcon: { transform: [{ rotate: '45deg' }] },
+  chatTabs: { position: 'relative', flexDirection: 'row', gap: 2, marginStart: 'auto', alignItems: 'center', padding: 3, borderRadius: 18, backgroundColor: colors.popup },
+  chatTab: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15 },
+  chatTabSelected: { backgroundColor: 'transparent' },
+  chatTabIndicator: { position: 'absolute', top: 3, bottom: 3, left: 3, width: 30, borderRadius: 15, backgroundColor: colors.panel },
+  chatTabUnread: { position: 'absolute', top: 6, right: 6, width: 6, height: 6, borderRadius: 3, backgroundColor: colors.unread },
+  chatSend: { alignSelf: 'flex-end', width: chatSendWidth, height: composerControlHeight, alignItems: 'center', justifyContent: 'center', borderRadius: composerControlHeight / 2, backgroundColor: colors.chatSendFill },
+  chatSendDisabled: { backgroundColor: colors.surface },
+  chatSendIcon: { width: 19, height: 19 },
   chatTitle: { color: colors.muted, fontSize: 14, fontWeight: '700' },
   chatStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 },
   chatStatusDot: { width: 5, height: 5, borderRadius: 3 },
   chatStatusOnline: { backgroundColor: colors.success },
   chatStatusConnecting: { backgroundColor: colors.warning },
   chatStatusOffline: { backgroundColor: colors.danger },
-  chatStatusText: { color: colors.muted, fontSize: 10 },
+  chatStatusText: { color: colors.muted, fontSize: 10, flexShrink: 1 },
   chatConnectionHint: { color: colors.muted, fontSize: 13, marginBottom: 8 },
-  quickMessagesOverlay: { position: 'absolute', right: 12, maxWidth: '88%', height: 42, zIndex: 5, overflow: 'visible', alignSelf: 'flex-end' },
-  quickMessagesContent: { flexGrow: 0, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 21, backgroundColor: colors.popup },
+  quickMessagesOverlay: { position: 'absolute', right: 0, maxWidth: '88%', height: 42, zIndex: 5, overflow: 'visible', alignSelf: 'flex-end' },
+  quickMessagesContent: { flexGrow: 0, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7, paddingHorizontal: 8, paddingBottom: 5, borderRadius: 21, backgroundColor: colors.popup },
   quickMessageChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: 'transparent' },
   quickMessageDisabled: { opacity: 0.45 },
   quickMessageText: { color: colors.accent, fontSize: 14, fontWeight: '600' },
   gifButton: { minWidth: 34, height: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: 7, backgroundColor: colors.surface },
-  gifButtonText: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
+  gifButtonText: { color: colors.text, fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
   gifModalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'transparent' },
-  gifSheet: { position: 'absolute', zIndex: 10, elevation: 10, padding: 10, paddingBottom: 0, borderRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, backgroundColor: colors.popup },
+  gifSheet: { position: 'absolute', zIndex: 10, padding: 10, paddingBottom: 0, borderRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, backgroundColor: colors.popup },
   gifSheetLandscape: { position: 'absolute', top: undefined, bottom: 0, left: 0, right: 0, height: '83%', borderTopLeftRadius: 36, borderTopRightRadius: 36, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   gifCategoryRow: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8, zIndex: 11 },
   gifSearchInput: { flex: 1, minWidth: 0, height: 40, paddingHorizontal: 15, paddingVertical: 0, borderRadius: 20, backgroundColor: colors.screen, color: colors.text, fontSize: 14, textAlignVertical: 'center', includeFontPadding: false },
@@ -1227,7 +1453,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   gifCategoryTab: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent' },
   gifSearchToggle: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'transparent', zIndex: 12 },
   gifPopupClose: { width: 32, height: 32, flex: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
-  gifCategoryTabSelected: { backgroundColor: colors.brandSurface },
+  gifCloseBackground: { backgroundColor: colors.surface },
+  gifCategoryIndicator: { position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: `${colors.actionAccent}26` },
   gifLoading: { marginVertical: 10 },
   gifError: { marginVertical: 8, color: colors.danger, fontSize: 12 },
   gifEmpty: { paddingVertical: 18, color: colors.muted, fontSize: 12, textAlign: 'center' },
@@ -1239,45 +1466,55 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   heading: { color: colors.text, fontSize: 19, fontWeight: '600', marginBottom: 8 },
   hint: { color: colors.muted, fontSize: 14 },
   error: { ...StyleSheet.absoluteFill, backgroundColor: colors.panel, padding: 16, justifyContent: 'center' },
-  playerLoading: { ...StyleSheet.absoluteFill, backgroundColor: colors.panel, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  playerLoading: { ...StyleSheet.absoluteFill, backgroundColor: colors.screen },
+  playerPlaceholder: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center' },
+  playerPlaceholderIcon: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: colors.panel },
+  playerPlaceholderTrack: { position: 'absolute', left: 22, right: 22, bottom: 14, height: 4, overflow: 'hidden', borderRadius: 2, backgroundColor: colors.surface },
+  playerPlaceholderProgress: { width: '24%', height: '100%', borderRadius: 2, backgroundColor: colors.accent },
   retry: { alignSelf: 'flex-start', marginTop: 12, padding: 10, borderRadius: 8, backgroundColor: colors.selected },
-  messages: { flex: 1, minHeight: 0, marginBottom: 8 },
-  messagesContent: { gap: 10, paddingVertical: 4 },
+  messages: { flex: 1, minHeight: 0, marginRight: -6, marginBottom: 8 },
+  gifPreloader: { position: 'absolute', top: 0, left: 0, width: 1, height: 1, opacity: 0 },
+  gifPreloadImage: { width: 1, height: 1 },
+  messagesContent: { paddingVertical: 4 },
   messagesEmptyContent: { flexGrow: 1, justifyContent: 'center' },
   chatEmpty: { alignItems: 'center', gap: 8, paddingHorizontal: 10 },
+  chatLoadingPlaceholder: { flex: 1, width: '100%', justifyContent: 'center', gap: 9, paddingHorizontal: 12 },
+  chatLoadingBubble: { height: 34, borderRadius: 17, backgroundColor: colors.surface },
+  chatLoadingBubbleOwn: { alignSelf: 'flex-end', height: 38, borderRadius: 19 },
   chatEmptyIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: colors.accentSurface },
   chatEmptyTitle: { color: colors.text, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   chatEmptyHint: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
-  chatMessageGroup: { gap: 4 },
+  chatMessageGroup: { gap: 4, marginBottom: 10 },
   chatMessageGroupContinued: { marginTop: -8 },
   chatMessageRow: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'flex-end', gap: 5 },
   chatMessageRowOwn: { justifyContent: 'flex-end' },
-  chatMessageRowActive: { zIndex: 20 },
   chatMessageBody: { flexShrink: 1, maxWidth: '100%', alignItems: 'flex-start', gap: 3, position: 'relative' },
   chatMessageBodyOwn: { alignItems: 'flex-end' },
-  chatBubble: { maxWidth: '100%', paddingHorizontal: 13, paddingTop: 10, paddingBottom: 8, borderRadius: 16, gap: 4 },
-  chatBubbleOther: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
-  chatBubbleOwn: { backgroundColor: colors.selected, borderBottomRightRadius: 5 },
-  chatBubbleOtherGroupStart: { borderBottomLeftRadius: 6 },
-  chatBubbleOtherGroupMiddle: { borderTopLeftRadius: 6, borderBottomLeftRadius: 6 },
-  chatBubbleOtherGroupEnd: { borderTopLeftRadius: 6, borderBottomLeftRadius: 16 },
-  chatBubbleOwnGroupStart: { borderBottomRightRadius: 6 },
-  chatBubbleOwnGroupMiddle: { borderTopRightRadius: 6, borderBottomRightRadius: 6 },
-  chatBubbleOwnGroupEnd: { borderTopRightRadius: 6, borderBottomRightRadius: 16 },
-  chatEmojiBubble: { padding: 0, backgroundColor: 'transparent', borderRadius: 0 },
+  chatBubble: { minWidth: 40, minHeight: 40, maxWidth: '100%', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 22, overflow: 'hidden' },
+  chatBubbleOther: { backgroundColor: colors.chatOtherBubble },
+  chatBubbleOwn: { backgroundColor: colors.chatOwnBubble },
+  chatBubbleOtherGroupTop: { borderTopLeftRadius: 5 },
+  chatBubbleOtherGroupBottom: { borderBottomLeftRadius: 5 },
+  chatBubbleOwnGroupTop: { borderTopRightRadius: 5 },
+  chatBubbleOwnGroupBottom: { borderBottomRightRadius: 5 },
+  chatEmojiBubble: { minWidth: 0, minHeight: 0, paddingHorizontal: 0, paddingVertical: 0, backgroundColor: 'transparent', borderRadius: 0 },
   chatSender: { color: colors.muted, fontSize: 13, fontWeight: '500' },
   chatMessageLine: { flexDirection: 'row', alignItems: 'flex-end', gap: 5, maxWidth: '100%' },
   chatMessageText: { color: colors.text, fontSize: 15, lineHeight: 21 },
+  chatOwnMessageText: { color: colors.chatOnOwnBubble },
   chatEmojiText: { fontSize: 32, lineHeight: 40 },
-  reactionRow: { minHeight: 24, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
-  reactionRowOwn: { justifyContent: 'flex-end' },
-  reactionChip: { minHeight: 24, minWidth: 28, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, borderRadius: 12, backgroundColor: colors.surface },
-  reactionChipSelected: { backgroundColor: colors.brandSurface },
-  reactionEmoji: { fontSize: 12 },
-  reactionPicker: { position: 'absolute', top: -40, left: 0, zIndex: 30, flexDirection: 'row', gap: 5, padding: 5, borderRadius: 17, backgroundColor: colors.popup },
-  reactionPickerOwn: { left: undefined, right: 0 },
-  reactionOption: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: 'transparent' },
-  reactionOptionText: { fontSize: 17 },
+  reactionRow: { alignSelf: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 3, marginTop: -7, marginRight: 5 },
+  reactionRowOwn: { alignSelf: 'flex-start', marginRight: 0, marginLeft: 5 },
+  reactionChip: { minHeight: 23, minWidth: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.chatReactionFill, borderWidth: 2, borderColor: colors.panel },
+  reactionChipSelected: { backgroundColor: colors.chatReactionSelected },
+  reactionEmoji: { fontSize: 11 },
+  reactionPicker: {
+    position: 'absolute', zIndex: 20, width: reactionPickerWidth, height: reactionPickerHeight,
+    flexDirection: 'row', alignItems: 'center', gap: reactionPickerGap, padding: reactionPickerPadding,
+    borderRadius: reactionPickerHeight / 2, backgroundColor: colors.popup,
+  },
+  reactionOption: { width: reactionOptionWidth, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  reactionOptionText: { fontSize: 15 },
   chatReadStatus: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 3 },
   chatReadStatusText: { color: colors.muted, fontSize: 10 },
   gifMessage: { maxWidth: '100%', gap: 4 },
@@ -1289,23 +1526,33 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   activityMessage: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 13, backgroundColor: colors.surface },
   activityMessageText: { flexShrink: 1, color: colors.muted, fontSize: 12, lineHeight: 18 },
   activitySender: { color: colors.accent, fontWeight: '700' },
-  composer: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  composerField: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, borderRadius: 24, backgroundColor: colors.screen },
-  quickMessageToggle: { width: 30, height: 34, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
-  composerInput: { flex: 1, minWidth: 0, minHeight: 40, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: 'transparent', color: colors.text, fontSize: 15 },
+  composer: { flexDirection: 'row', alignItems: 'center' },
+  composerField: {
+    flex: 1, minWidth: 0, minHeight: composerControlHeight + 2 * composerVerticalInset, flexDirection: 'row',
+    alignItems: 'center', gap: 4, paddingVertical: composerVerticalInset, paddingHorizontal: composerVerticalInset,
+    borderRadius: 24, overflow: 'hidden', backgroundColor: colors.chatOtherBubble,
+  },
+  composerActions: { width: 66, minHeight: composerControlHeight, flexDirection: 'row', gap: 2, alignItems: 'center', justifyContent: 'flex-end', alignSelf: 'flex-end' },
+  composerSendAction: { width: chatSendWidth },
+  quickMessageToggle: { width: 30, height: composerControlHeight, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+  quickMessageIcon: { width: 17, height: 17 },
+  composerInput: {
+    flex: 1, minWidth: 0, paddingHorizontal: composerVerticalInset, paddingVertical: composerVerticalPadding,
+    backgroundColor: 'transparent', color: colors.text, fontSize: 15, lineHeight: composerLineHeight,
+    includeFontPadding: false,
+  },
   dock: {
     position: 'absolute', alignSelf: 'center',
-    borderRadius: 999, backgroundColor: colors.tabSurface, elevation: 8,
-    shadowColor: '#000', shadowOpacity: 0.23, shadowRadius: 14, shadowOffset: { width: 0, height: 6 },
+    borderRadius: 999, backgroundColor: colors.tabSurface,
   },
   tabs: {
-    flexDirection: 'row', padding: 5,
+    flexDirection: 'row', padding: dockPadding,
     borderRadius: 999,
     overflow: 'hidden',
   },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 8, borderRadius: 999 },
-  tabIndicator: { position: 'absolute', left: 5, top: 5, bottom: 5, borderRadius: 999, backgroundColor: colors.selected },
+  tab: { flex: 1, height: dockTabHeight, alignItems: 'center', justifyContent: 'center', borderRadius: 999 },
+  dockIcon: { width: dockIconSize, height: dockIconSize },
+  tabIndicator: { position: 'absolute', left: dockPadding + dockIndicatorInset, top: dockPadding + dockIndicatorInset, bottom: dockPadding + dockIndicatorInset, borderRadius: 999, backgroundColor: colors.surface },
   label: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  selectedLabel: { color: colors.accent },
 });
 
