@@ -125,6 +125,111 @@ export const vieFlixPageScript = `
     window.watchPartyVieFlixPage = updatePageChrome;
     updatePageChrome(css);
 
+    if (!window.watchPartySetFrozen) {
+      const freezeStyle = document.createElement('style');
+      freezeStyle.textContent = 'html[data-watch-party-frozen] *, html[data-watch-party-frozen] *::before, html[data-watch-party-frozen] *::after { animation-play-state: paused !important; transition-duration: 0s !important; }';
+      document.head?.append(freezeStyle);
+      let frozen = false;
+      let nextId = 1_000_000_000;
+      const timers = new Map();
+      const frames = new Map();
+      const nativeSetTimeout = window.setTimeout.bind(window);
+      const nativeSetInterval = window.setInterval.bind(window);
+      const nativeClearTimeout = window.clearTimeout.bind(window);
+      const nativeClearInterval = window.clearInterval.bind(window);
+      const nativeRequestAnimationFrame = window.requestAnimationFrame.bind(window);
+      const nativeCancelAnimationFrame = window.cancelAnimationFrame.bind(window);
+      const invoke = (callback, args) => typeof callback === 'function' ? callback.apply(window, args) : window.eval(String(callback));
+      const armTimer = (timer, delay = timer.delay) => {
+        if (timer.repeat) {
+          timer.nativeId = nativeSetInterval(() => invoke(timer.callback, timer.args), timer.delay);
+        } else {
+          timer.dueAt = Date.now() + delay;
+          timer.nativeId = nativeSetTimeout(() => {
+            timers.delete(timer.id);
+            timer.nativeId = undefined;
+            invoke(timer.callback, timer.args);
+          }, delay);
+        }
+      };
+      const clearTrackedTimer = (id) => {
+        const timer = timers.get(id);
+        if (!timer) return false;
+        (timer.repeat ? nativeClearInterval : nativeClearTimeout)(timer.nativeId);
+        timers.delete(id);
+        return true;
+      };
+      window.setTimeout = (callback, delay = 0, ...args) => {
+        const id = ++nextId;
+        const timer = { id, callback, args, delay: Math.max(0, Number(delay) || 0), repeat: false };
+        timers.set(id, timer);
+        if (!frozen) armTimer(timer);
+        return id;
+      };
+      window.setInterval = (callback, delay = 0, ...args) => {
+        const id = ++nextId;
+        const timer = { id, callback, args, delay: Math.max(1, Number(delay) || 1), repeat: true };
+        timers.set(id, timer);
+        if (!frozen) armTimer(timer);
+        return id;
+      };
+      window.clearTimeout = (id) => { if (!clearTrackedTimer(id)) nativeClearTimeout(id); };
+      window.clearInterval = (id) => { if (!clearTrackedTimer(id)) nativeClearInterval(id); };
+      window.requestAnimationFrame = (callback) => {
+        const id = ++nextId;
+        const frame = { callback, nativeId: undefined };
+        frames.set(id, frame);
+        if (!frozen) frame.nativeId = nativeRequestAnimationFrame((time) => {
+          frames.delete(id);
+          callback(time);
+        });
+        return id;
+      };
+      window.cancelAnimationFrame = (id) => {
+        const frame = frames.get(id);
+        if (!frame) return nativeCancelAnimationFrame(id);
+        if (frame.nativeId !== undefined) nativeCancelAnimationFrame(frame.nativeId);
+        frames.delete(id);
+      };
+      window.watchPartySetFrozen = (nextFrozen) => {
+        if (frozen === nextFrozen) return;
+        frozen = nextFrozen;
+        document.documentElement.toggleAttribute('data-watch-party-frozen', frozen);
+        if (frozen) {
+          for (const timer of timers.values()) {
+            if (timer.nativeId === undefined) continue;
+            if (!timer.repeat) timer.remaining = Math.max(0, timer.dueAt - Date.now());
+            (timer.repeat ? nativeClearInterval : nativeClearTimeout)(timer.nativeId);
+            timer.nativeId = undefined;
+          }
+          for (const frame of frames.values()) {
+            if (frame.nativeId !== undefined) nativeCancelAnimationFrame(frame.nativeId);
+            frame.nativeId = undefined;
+          }
+          document.querySelectorAll('video, audio').forEach((media) => {
+            media.__watchPartyWasPlaying = !media.paused;
+            media.pause();
+          });
+          return;
+        }
+        for (const timer of timers.values()) {
+          if (timer.nativeId === undefined) armTimer(timer, timer.remaining ?? timer.delay);
+          delete timer.remaining;
+        }
+        for (const [id, frame] of frames) {
+          frame.nativeId = nativeRequestAnimationFrame((time) => {
+            frames.delete(id);
+            frame.callback(time);
+          });
+        }
+        document.querySelectorAll('video, audio').forEach((media) => {
+          if (!media.__watchPartyWasPlaying) return;
+          media.__watchPartyWasPlaying = false;
+          void media.play().catch(() => {});
+        });
+      };
+    }
+
     const candidates = 'button, a, h1.sr-only';
     const hiddenLabels = new Set(['vieflix', 'thông báo', 'chia sẻ', 'bình luận', 'yêu thích', 'cộng đồng']);
     const hideByLabel = (element) => {

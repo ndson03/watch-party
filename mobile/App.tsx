@@ -552,6 +552,10 @@ function WatchParty() {
   }, [pageScript]);
 
   useEffect(() => {
+    browserView.current?.injectJavaScript(`window.watchPartySetFrozen?.(${tab !== 'Browser'}); true;`);
+  }, [tab]);
+
+  useEffect(() => {
     if (tab !== 'Browser') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       const view = browserView.current;
@@ -788,7 +792,10 @@ function WatchParty() {
                 injectedJavaScriptBeforeContentLoaded={vieFlixPageScript}
                 injectedJavaScript={vieFlixBrowserScript}
                 renderLoading={() => <></>}
-                onLoadEnd={() => setBrowserLoadPhase((phase) => phase === 'timeout' ? phase : 'settled')}
+                onLoadEnd={() => {
+                  setBrowserLoadPhase((phase) => phase === 'timeout' ? phase : 'settled');
+                  browserView.current?.injectJavaScript(`window.watchPartySetFrozen?.(${tab !== 'Browser'}); true;`);
+                }}
                 onNavigationStateChange={({ canGoBack }) => { browserCanGoBack.current = canGoBack; }}
                 onShouldStartLoadWithRequest={({ isTopFrame, url }) => {
                   if (!isTopFrame) return true;
