@@ -157,12 +157,13 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   );
 }
 
-export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, onLogout, onLeave, onJoin, onBack }: {
+export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, onLogout, onLeave, onJoin, onBack, visible }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id?: string) => void;
   quickMessages: string[]; onQuickMessagesChange: (messages: string[]) => void;
   bottomInset: number;
   connected: boolean;
   onBack: () => void;
+  visible: boolean;
 }) {
   const { colors, mode } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -203,6 +204,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (selected) closeHistory();
       else if (!token && registering) {
@@ -212,7 +214,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
       return true;
     });
     return () => subscription.remove();
-  }, [selected, token, registering, onBack]);
+  }, [visible, selected, token, registering, onBack]);
   const passwordTooShort = password.length > 0 && password.length < 6;
   const submitDisabled = busy || !username.trim() || password.length < 6 || (registering && !nickname.trim());
 
@@ -240,10 +242,10 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   }, [token, roomId, roomRefresh]);
 
   useEffect(() => {
-    if (!token || selected) return;
+    if (!visible || !token || selected) return;
     const interval = setInterval(() => setRoomRefresh((current) => current + 1), 60_000);
     return () => clearInterval(interval);
-  }, [selected, token]);
+  }, [visible, selected, token]);
 
   const refreshRooms = useCallback(() => {
     if (!token || loadingRooms || refreshingRooms) return;
@@ -819,7 +821,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   historyGif: { maxWidth: '100%', borderRadius: 12, backgroundColor: colors.surface },
   historyReactionRow: { alignSelf: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 3, marginTop: -7, marginRight: 5 },
   historyReactionRowOwn: { alignSelf: 'flex-start', marginRight: 0, marginLeft: 5 },
-  historyReactionChip: { minHeight: 23, minWidth: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.chatReactionFill, borderWidth: 2, borderColor: colors.screen },
+  historyReactionChip: { minHeight: 23, minWidth: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.accentSurface },
   historyReactionSelected: { backgroundColor: colors.chatReactionSelected },
   historyReactionEmoji: { fontSize: 11 },
   quickSettingsCard: { gap: 2, paddingBottom: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

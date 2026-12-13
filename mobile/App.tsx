@@ -772,9 +772,9 @@ function WatchParty() {
               pointerEvents="none"
               style={[StyleSheet.absoluteFill, { backgroundColor: colors.screen }]}
             />
-            {tab === 'Profile' && (
-              <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} quickMessages={quickMessages} onQuickMessagesChange={setQuickMessages} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} />
-            )}
+            <View style={[styles.content, tab !== 'Profile' && styles.hidden]}>
+              <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} quickMessages={quickMessages} onQuickMessagesChange={setQuickMessages} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} visible={tab === 'Profile'} />
+            </View>
 
             <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
               {browserLoadPhase === 'timeout' ? (
@@ -1513,7 +1513,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   chatEmojiText: { fontSize: 32, lineHeight: 40 },
   reactionRow: { alignSelf: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 3, marginTop: -7, marginRight: 5 },
   reactionRowOwn: { alignSelf: 'flex-start', marginRight: 0, marginLeft: 5 },
-  reactionChip: { minHeight: 23, minWidth: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.chatReactionFill, borderWidth: 2, borderColor: colors.panel },
+  reactionChip: { minHeight: 23, minWidth: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, borderRadius: 12, backgroundColor: colors.accentSurface },
   reactionChipSelected: { backgroundColor: colors.chatReactionSelected },
   reactionEmoji: { fontSize: 11 },
   reactionPicker: {

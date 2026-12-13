@@ -3,25 +3,25 @@
     "name": "Watch Party",
     "slug": "watch-party",
     "scheme": "watchparty",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "default",
-    "icon": "./assets/watch-party-icon-1.2.0.png",
+    "icon": "./assets/watch-party-icon-1.3.0.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "3"
+      "buildNumber": "4"
     },
     "android": {
       "package": "com.watchparty.mobile",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "backgroundColor": "#101014",
-        "foregroundImage": "./assets/watch-party-foreground-1.2.0.png"
+        "foregroundImage": "./assets/watch-party-foreground-1.3.0.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/watch-party-favicon-1.2.0.png"
+      "favicon": "./assets/watch-party-favicon-1.3.0.png"
     },
     "plugins": [
       "expo-router",

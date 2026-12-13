@@ -22,23 +22,26 @@ export function PullRefreshIndicator({ pull, refreshing, label }: {
         }),
       }],
     }]}>
-      {refreshing ? <LoadingIndicator accessibilityLabel={label} /> : (
-        <Animated.View style={{
-          transform: [{
-            rotate: pull.interpolate({
-              inputRange: [0, pullRefreshThreshold],
-              outputRange: ['0deg', '180deg'],
-              extrapolate: 'clamp',
-            }),
-          }],
-        }}>
-          <Feather name="rotate-cw" size={20} color={colors.loading} accessible={false} />
-        </Animated.View>
-      )}
+      <Animated.View style={[styles.badge, { backgroundColor: colors.accentSurface }]}>
+        {refreshing ? <LoadingIndicator accessibilityLabel={label} /> : (
+          <Animated.View style={{
+            transform: [{
+              rotate: pull.interpolate({
+                inputRange: [0, pullRefreshThreshold],
+                outputRange: ['0deg', '180deg'],
+                extrapolate: 'clamp',
+              }),
+            }],
+          }}>
+            <Feather name="rotate-cw" size={20} color={colors.loading} accessible={false} />
+          </Animated.View>
+        )}
+      </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   position: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
+  badge: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19 },
 });
