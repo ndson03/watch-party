@@ -1,7 +1,7 @@
 export const serverUrl = process.env.EXPO_PUBLIC_PARTY_SERVER_URL?.replace(/\/$/, '');
 
 export type Account = { id: string; username: string; nickname: string };
-export type RoomSummary = { id: string; name?: string | null; isOwner: boolean; closed: boolean; createdAt: string };
+export type RoomSummary = { id: string; name?: string | null; isOwner: boolean; closed: boolean; createdAt: string; movieCount?: number; activeSeconds?: number };
 export type RoomPresence = { name: string | null; memberCount: number };
 export const roomCodePattern = /^\d{6}$/;
 export type GifAttachment = { type: 'gif'; id: string; title: string; url: string; previewUrl: string; width: number; height: number; previewWidth?: number; previewHeight?: number };

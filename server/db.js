@@ -15,7 +15,8 @@ async function initialize() {
     CREATE TABLE IF NOT EXISTS rooms (
       id text PRIMARY KEY, owner_id uuid NOT NULL REFERENCES accounts(id),
       created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz,
-      playback jsonb NOT NULL DEFAULT '{}'
+      playback jsonb NOT NULL DEFAULT '{}', active_seconds bigint NOT NULL DEFAULT 0,
+      active_started_at timestamptz
     );
     CREATE TABLE IF NOT EXISTS room_members (
       room_id text REFERENCES rooms(id), account_id uuid REFERENCES accounts(id),
@@ -47,8 +48,17 @@ async function initialize() {
     );
     ALTER TABLE rooms ADD COLUMN IF NOT EXISTS last_active_at timestamptz;
     ALTER TABLE rooms ADD COLUMN IF NOT EXISTS name text;
-    UPDATE rooms SET expires_at = COALESCE(last_active_at, created_at) + interval '10 minutes',
-      playback = playback || '{"isPlaying":false}'::jsonb WHERE expires_at IS NULL;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS active_seconds bigint NOT NULL DEFAULT 0;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS active_started_at timestamptz;
+    UPDATE rooms SET
+      active_seconds = active_seconds + CASE
+        WHEN active_started_at IS NOT NULL THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(last_active_at, created_at) - active_started_at)))::bigint)
+        ELSE 0
+      END,
+      active_started_at = NULL,
+      expires_at = COALESCE(expires_at, COALESCE(last_active_at, created_at) + interval '10 minutes'),
+      playback = playback || '{"isPlaying":false}'::jsonb
+    WHERE expires_at IS NULL OR active_started_at IS NOT NULL;
   `);
 }
 

@@ -48,8 +48,21 @@ app.get('/invite/:id', (req, res) => {
 });
 app.get('/rooms', authenticated(async (_req, res, account) => {
   const { rows } = await db.query(
-    'SELECT r.id, r.name, r.owner_id = $1 AS "isOwner", r.created_at AS "createdAt", COALESCE(r.expires_at <= now(), false) AS closed ' +
-    'FROM room_members m JOIN rooms r ON r.id = m.room_id WHERE m.account_id = $1 ORDER BY m.last_joined_at DESC',
+    `SELECT r.id, r.name, r.owner_id = $1 AS "isOwner", r.created_at AS "createdAt",
+      COALESCE(r.expires_at <= now(), false) AS closed, COALESCE(movie_stats."movieCount", 0)::int AS "movieCount",
+      (r.active_seconds + CASE WHEN r.active_started_at IS NULL THEN 0
+        ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - r.active_started_at)))::bigint) END)::int AS "activeSeconds"
+     FROM room_members m JOIN rooms r ON r.id = m.room_id
+     LEFT JOIN LATERAL (
+       SELECT COUNT(DISTINCT CASE
+         WHEN e.episode_url LIKE '/phim/%' THEN substring(e.episode_url FROM '^/phim/([^/]+)')
+         WHEN e.episode_url LIKE '/watch/%' THEN substring(e.episode_url FROM '^/watch/([^/?]+)')
+         WHEN e.episode_url LIKE '/api/play/%' THEN substring(e.episode_url FROM '^/api/play/([^/?]+)')
+       END)::int AS "movieCount"
+       FROM room_events e
+       WHERE e.room_id = r.id AND e.kind = 'activity' AND e.content = 'đã chuyển phim'
+     ) movie_stats ON true
+     WHERE m.account_id = $1 ORDER BY m.last_joined_at DESC`,
     [account.id],
   );
   res.json(rows);
@@ -220,7 +233,7 @@ io.on('connection', (socket) => {
     void inRoom(roomId, async () => {
       if (!socket.connected || socket.data.roomId) return;
       const { rows } = await db.query(
-        'UPDATE rooms SET expires_at = NULL, last_active_at = now() WHERE id = $1 AND (expires_at IS NULL OR expires_at > now()) RETURNING playback, name', [roomId]);
+        'UPDATE rooms SET expires_at = NULL, last_active_at = now(), active_started_at = COALESCE(active_started_at, now()) WHERE id = $1 AND (expires_at IS NULL OR expires_at > now()) RETURNING playback, name', [roomId]);
       if (!rows.length) {
         socket.emit('ROOM_ERROR', 'Phòng không tồn tại hoặc đã đóng.');
         return;
@@ -385,7 +398,10 @@ io.on('connection', (socket) => {
       }
       if (!room.members.size) {
         liveRooms.delete(roomId);
-        await db.query("UPDATE rooms SET expires_at = now() + interval '10 minutes', playback = $2 WHERE id = $1",
+        await db.query(`UPDATE rooms SET expires_at = now() + interval '10 minutes', playback = $2,
+          active_seconds = active_seconds + CASE WHEN active_started_at IS NULL THEN 0
+            ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - active_started_at)))::bigint) END,
+          active_started_at = NULL, last_active_at = now() WHERE id = $1`,
           [roomId, { ...room.playback, isPlaying: false }]);
       } else if (room.leaderId === socket.id) {
         room.leaderId = room.members.keys().next().value;

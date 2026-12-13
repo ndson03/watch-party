@@ -14,6 +14,17 @@ export function shareRoom(id: string) {
   return Share.share({ message: id });
 }
 
+function formatActivityDuration(seconds = 0) {
+  const total = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days) return `${days}n ${hours}g`;
+  if (hours) return `${hours}g ${minutes}p`;
+  if (minutes) return `${minutes}p`;
+  return `${total}s`;
+}
+
 function useKeyboardScroll() {
   const ref = useRef<ComponentRef<typeof ScrollView>>(null);
   const offset = useRef(0);
@@ -228,6 +239,12 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
     return () => { current = false; };
   }, [token, roomId, roomRefresh]);
 
+  useEffect(() => {
+    if (!token || selected) return;
+    const interval = setInterval(() => setRoomRefresh((current) => current + 1), 60_000);
+    return () => clearInterval(interval);
+  }, [selected, token]);
+
   const refreshRooms = useCallback(() => {
     if (!token || loadingRooms || refreshingRooms) return;
     setError('');
@@ -373,14 +390,38 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             <View key={selected.room.id} style={styles.section}>
               <Pressable accessibilityRole="button" onPress={closeHistory} style={styles.backAction}>
                 <Feather name="arrow-left" size={19} color={colors.accent} />
-                <Text style={styles.backText}>Tất cả phòng</Text>
+                <Text style={styles.backText}>Danh sách phòng</Text>
               </Pressable>
-              <View style={styles.sectionHeading}>
-                <View>
-                  <Text style={styles.sectionTitle}>Lịch sử phòng</Text>
+              <View style={styles.roomDetailHeading}>
+                <View style={styles.roomDetailIcon}><Feather name="users" size={22} color={colors.accent} /></View>
+                <View style={styles.roomDetailIdentity}>
+                  <Text numberOfLines={1} style={styles.sectionTitle}>{selected.room.name || 'Phòng xem chung'}</Text>
                   <Text style={styles.sectionSubtitle}>Mã phòng · {selected.room.id}</Text>
-                  <Text style={styles.sectionSubtitle}>Ngày tạo · {new Date(selected.room.createdAt).toLocaleDateString('vi-VN')}</Text>
                 </View>
+                {(() => {
+                  const active = connected && selected.room.id === roomId;
+                  const closed = selected.room.closed && !active;
+                  return (
+                    <View style={[styles.statusPill, active ? styles.joinedPill : closed ? styles.closedPill : styles.openPill]}>
+                      <View style={[styles.statusDot, active ? styles.joinedDot : closed ? styles.closedDot : styles.openDot]} />
+                      <Text style={[styles.statusText, active ? styles.joinedText : closed ? styles.closedText : styles.openText]}>{active ? 'Đang xem' : closed ? 'Đã đóng' : 'Đang mở'}</Text>
+                    </View>
+                  );
+                })()}
+              </View>
+              <View style={styles.roomDetailMeta}>
+                <View style={styles.roomDetailMetaItem}>
+                  <Feather name={selected.room.isOwner ? 'star' : 'user'} size={15} color={colors.muted} />
+                  <Text style={styles.roomDetailMetaText}>{selected.room.isOwner ? 'Bạn là chủ phòng' : 'Bạn đã tham gia'}</Text>
+                </View>
+                <View style={styles.roomDetailMetaItem}>
+                  <Feather name="calendar" size={15} color={colors.muted} />
+                  <Text style={styles.roomDetailMetaText}>Tạo ngày {new Date(selected.room.createdAt).toLocaleDateString('vi-VN')}</Text>
+                </View>
+              </View>
+              <View style={styles.historyHeading}>
+                <Text style={styles.sectionTitle}>Lịch sử</Text>
+                {!selected.loading && <Text style={styles.sectionSubtitle}>{selected.events.length} tin nhắn</Text>}
               </View>
               <ScrollView
                 ref={historyScrollRef}
@@ -515,30 +556,43 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                             const closed = room.closed && !active;
                             return (
                               <View key={room.id} style={styles.roomCard}>
-                                <View style={styles.roomTop}>
+                                <Pressable accessibilityRole="button"
+                                  accessibilityLabel={`Xem chi tiết ${room.name || `phòng ${room.id}`}`}
+                                  onPress={() => void showHistory(room)} style={styles.roomTop}>
                                   <View style={styles.roomAvatar}><Feather name="users" size={19} color={colors.accent} /></View>
                                   <View style={styles.roomIdentity}>
-                                    <Text style={styles.roomCode}>{room.name || room.id}</Text>
+                                    <Text numberOfLines={1} style={styles.roomCode}>{room.name || `Phòng ${room.id}`}</Text>
                                     {!!room.name && <Text style={styles.roomRole}>{room.id}</Text>}
-                                    <Text style={styles.roomRole}>{room.isOwner ? 'Bạn đã tạo' : 'Bạn đã tham gia'}</Text>
-                                    <Text style={styles.roomRole}>Ngày tạo · {new Date(room.createdAt).toLocaleDateString('vi-VN')}</Text>
                                   </View>
                                   <View style={[styles.statusPill, active ? styles.joinedPill : closed ? styles.closedPill : styles.openPill]}>
                                     <View style={[styles.statusDot, active ? styles.joinedDot : closed ? styles.closedDot : styles.openDot]} />
-                                    <Text style={[styles.statusText, active ? styles.joinedText : closed ? styles.closedText : styles.openText]}>{active ? 'Đang tham gia' : closed ? 'Đã đóng' : 'Đang mở'}</Text>
+                                    <Text style={[styles.statusText, active ? styles.joinedText : closed ? styles.closedText : styles.openText]}>{active ? 'Đang xem' : closed ? 'Đã đóng' : 'Đang mở'}</Text>
+                                  </View>
+                                  <Feather name="chevron-right" size={18} color={colors.muted} />
+                                </Pressable>
+                                <View style={styles.roomStats}>
+                                  <View style={styles.roomStat}>
+                                    <Feather name="calendar" size={13} color={colors.muted} />
+                                    <Text numberOfLines={1} style={styles.roomStatText}>{new Date(room.createdAt).toLocaleDateString('vi-VN')}</Text>
+                                  </View>
+                                  <View style={styles.roomStatDivider} />
+                                  <View style={styles.roomStat}>
+                                    <Feather name="film" size={13} color={colors.muted} />
+                                    <Text numberOfLines={1} style={styles.roomStatText}>{room.movieCount ?? 0} phim</Text>
+                                  </View>
+                                  <View style={styles.roomStatDivider} />
+                                  <View style={styles.roomStat}>
+                                    <Feather name="clock" size={13} color={colors.muted} />
+                                    <Text numberOfLines={1} style={styles.roomStatText}>{formatActivityDuration(room.activeSeconds)}</Text>
                                   </View>
                                 </View>
                                 <View style={styles.roomActions}>
-                                  <Pressable accessibilityRole="button" onPress={() => void showHistory(room)} style={styles.secondaryAction}>
-                                    <Feather name="clock" size={17} color={colors.accent} />
-                                    <Text style={styles.secondaryActionText}>Lịch sử</Text>
-                                  </Pressable>
                                   {active ? (
                                     <Pressable accessibilityRole="button" onPress={onLeave} style={styles.secondaryAction}>
-                                      <Feather name="log-out" size={17} color={colors.danger} />
+                                      <Feather name="log-out" size={16} color={colors.danger} />
                                       <Text style={styles.secondaryActionText}>Rời phòng</Text>
                                     </Pressable>
-                                  ) : (!closed || room.isOwner) && (
+                                  ) : (!closed || room.isOwner) ? (
                                     <Pressable accessibilityRole="button" disabled={!!reopeningRoomId}
                                       accessibilityState={{ disabled: !!reopeningRoomId, busy: reopeningRoomId === room.id }}
                                       onPress={() => { if (closed) void reopenRoom(room.id); else onJoin(room.id); }}
@@ -546,8 +600,12 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                                       <Text style={styles.primaryActionText}>{closed ? 'Mở lại phòng' : 'Vào phòng'}</Text>
                                       {reopeningRoomId === room.id
                                         ? <LoadingIndicator color={colors.onBrand} />
-                                        : <Feather name={closed ? 'rotate-ccw' : 'log-in'} size={17} color={colors.onBrand} />}
+                                        : <Feather name={closed ? 'rotate-ccw' : 'log-in'} size={16} color={colors.onBrand} />}
                                     </Pressable>
+                                  ) : (
+                                    <View style={[styles.secondaryAction, styles.closedRoomAction]}>
+                                      <Text style={styles.closedText}>Phòng đã đóng</Text>
+                                    </View>
                                   )}
                                   <Pressable accessibilityRole="button" accessibilityLabel="Xóa phòng khỏi danh sách của bạn"
                                     disabled={!!deletingRoomId || !!reopeningRoomId}
@@ -556,7 +614,6 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                                     {deletingRoomId === room.id
                                       ? <LoadingIndicator color={colors.danger} />
                                       : <Feather name="trash-2" size={17} color={colors.danger} />}
-                                    <Text style={styles.removeRoomText}>Xóa</Text>
                                   </Pressable>
                                 </View>
                               </View>
@@ -735,7 +792,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   partyContent: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 32, gap: 20 },
   profileContent: { paddingHorizontal: 20, paddingTop: 22, gap: 18 },
   profileList: { flex: 1, minHeight: 0 },
-  profileListContent: { gap: 0 },
+  profileListContent: { gap: 10 },
   roomListFrame: { flex: 1, minHeight: 0, overflow: 'hidden' },
   roomListSection: { flex: 1, minHeight: 0, gap: 12 },
   historyMessages: { flexGrow: 1, gap: 6, paddingTop: 4 },
@@ -815,11 +872,22 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   emptyCard: { alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 26, borderRadius: 18, backgroundColor: colors.panel },
   emptyIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: colors.accentSurface },
   emptyTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  roomCard: { paddingVertical: 14, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  roomTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  roomAvatar: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.accentSurface },
+  roomCard: { gap: 11, padding: 13, borderRadius: 17, backgroundColor: colors.panel },
+  roomTop: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  roomAvatar: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: colors.accentSurface },
   roomIdentity: { flex: 1, gap: 3 },
-  roomCode: { color: colors.text, fontSize: 14, fontWeight: '700', letterSpacing: 1 },
+  roomCode: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  roomStats: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 2 },
+  roomStat: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  roomStatText: { flexShrink: 1, color: colors.muted, fontSize: 10 },
+  roomStatDivider: { width: StyleSheet.hairlineWidth, height: 16, backgroundColor: colors.border },
+  roomDetailHeading: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  roomDetailIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: colors.accentSurface },
+  roomDetailIdentity: { flex: 1, minWidth: 0, gap: 3 },
+  roomDetailMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.surface },
+  roomDetailMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  roomDetailMetaText: { color: colors.muted, fontSize: 11 },
+  historyHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 2 },
   roomRole: { color: colors.muted, fontSize: 12 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20 },
   openPill: { backgroundColor: colors.successSurface },
@@ -835,11 +903,11 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   joinedText: { color: colors.info },
   closedText: { color: colors.danger },
   connectingText: { color: colors.warning },
-  roomActions: { flexDirection: 'row', gap: 7 },
+  roomActions: { flexDirection: 'row', gap: 8 },
   secondaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.surface },
   secondaryActionText: { color: colors.text, fontSize: 12, fontWeight: '600' },
-  removeRoomAction: { minHeight: 40, flex: 0.8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 12, backgroundColor: colors.dangerSurface },
-  removeRoomText: { color: colors.danger, fontSize: 12, fontWeight: '600' },
+  closedRoomAction: { backgroundColor: colors.dangerSurface },
+  removeRoomAction: { width: 42, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.dangerSurface },
   primaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.brand },
   primaryActionText: { color: colors.onBrand, fontSize: 12, fontWeight: '700' },
   backAction: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, paddingVertical: 3 },
