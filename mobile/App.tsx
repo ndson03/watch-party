@@ -1412,7 +1412,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   waitingPlayerHint: { color: colors.muted, fontSize: 13, textAlign: 'center' },
   waitingPlayerAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 5, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.brand },
   waitingPlayerActionText: { color: colors.onBrand, fontSize: 13, fontWeight: '700' },
-  chat: { zIndex: 1, flex: 1, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 12, backgroundColor: colors.panel },
+  chat: { zIndex: 1, flex: 1, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 12, backgroundColor: colors.screen },
   chatLandscape: { paddingBottom: 4 },
   chatTyping: { minHeight: 58, paddingVertical: 6 },
   chatTypingPortrait: { minHeight: 89, paddingBottom: 37 },
