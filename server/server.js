@@ -49,19 +49,16 @@ app.get('/invite/:id', (req, res) => {
 app.get('/rooms', authenticated(async (_req, res, account) => {
   const { rows } = await db.query(
     `SELECT r.id, r.name, r.owner_id = $1 AS "isOwner", r.created_at AS "createdAt",
-      COALESCE(r.expires_at <= now(), false) AS closed, COALESCE(movie_stats."movieCount", 0)::int AS "movieCount",
+      COALESCE(r.expires_at <= now(), false) AS closed, COALESCE(watch_stats."watchCount", 0)::int AS "watchCount",
       (r.active_seconds + CASE WHEN r.active_started_at IS NULL THEN 0
         ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - r.active_started_at)))::bigint) END)::int AS "activeSeconds"
      FROM room_members m JOIN rooms r ON r.id = m.room_id
      LEFT JOIN LATERAL (
-       SELECT COUNT(DISTINCT CASE
-         WHEN e.episode_url LIKE '/phim/%' THEN substring(e.episode_url FROM '^/phim/([^/]+)')
-         WHEN e.episode_url LIKE '/watch/%' THEN substring(e.episode_url FROM '^/watch/([^/?]+)')
-         WHEN e.episode_url LIKE '/api/play/%' THEN substring(e.episode_url FROM '^/api/play/([^/?]+)')
-       END)::int AS "movieCount"
+       SELECT COUNT(DISTINCT e.episode_url)::int AS "watchCount"
        FROM room_events e
-       WHERE e.room_id = r.id AND e.kind = 'activity' AND e.content = 'đã chuyển phim'
-     ) movie_stats ON true
+       WHERE e.room_id = r.id AND e.kind = 'activity'
+         AND e.content IN ('đã chuyển phim', 'đã chuyển tập') AND e.episode_url IS NOT NULL
+     ) watch_stats ON true
      WHERE m.account_id = $1 ORDER BY m.last_joined_at DESC`,
     [account.id],
   );
@@ -266,7 +263,7 @@ io.on('connection', (socket) => {
     }).catch((error) => { console.error(error.message); socket.emit('ROOM_ERROR', 'Không vào được phòng.'); });
   });
 
-  onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl, userAction }) => {
+  onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl }) => {
     if (typeof playUrl !== 'string' || playUrl.length > 1500) return;
     const isPhimFoe = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[a-zA-Z0-9_-]+(?:\?[^#\s]*)?$/.test(playUrl);
     const isVieFlix = /^https:\/\/(?:www\.)?vieflix\.pro\/phim\/([a-z0-9-]+)\/(?!trailer(?:[/?]|$))[a-z0-9-]+\/?(?:\?[^#\s]*)?$/.exec(playUrl);
@@ -286,9 +283,7 @@ io.on('connection', (socket) => {
     room.leaderId = socket.id;
     socket.emit('SYNC_COMMAND', snapshot(room, socket.id));
     socket.to(room.id).emit('SYNC_COMMAND', snapshot(room, null));
-    if (userAction === true) {
-      await saveEvent(socket, room, 'activity', content, { episodeUrl: nextUrl.pathname + nextUrl.search, position: 0 });
-    }
+    await saveEvent(socket, room, 'activity', content, { episodeUrl: nextUrl.pathname + nextUrl.search, position: 0 });
   });
   onActiveRoom(socket, 'LEAVE_ROOM', async (room) => {
     const accountId = socket.data.account.id;

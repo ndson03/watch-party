@@ -23,10 +23,15 @@ export const phimFoeBrowserScript = `
 
       // Episode playback uses a season/episode selector and a button. Open
       // the site's watch page directly with the selected episode id.
-      const button = event.target.closest?.('button[title="Xem"]');
+      const button = event.target.closest?.('button, [role="button"]');
       if (!button) return;
-      const controls = button.parentElement;
-      const episodeId = controls?.querySelector('select')?.value;
+      const label = (button.getAttribute('title') || button.getAttribute('aria-label') || button.textContent || '').trim().toLocaleLowerCase();
+      if (label !== 'xem' && label !== 'xem ngay') return;
+      let episodeId;
+      for (let controls = button; controls && !episodeId; controls = controls.parentElement) {
+        episodeId = controls.querySelector('select')?.value;
+        if (controls === document.body) break;
+      }
       if (!episodeId) return;
       const playUrl = new URL('/watch/' + encodeURIComponent(episodeId), location.origin).href;
       if (!${playUrlPattern}.test(playUrl)) return;
@@ -215,8 +220,15 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
             }
             return;
           }
-          const watchButton = target.closest('button[title="Xem"]');
-          const episodeId = watchButton?.parentElement?.querySelector('select')?.value;
+          const watchButton = target.closest('button, [role="button"]');
+          const watchLabel = (watchButton?.getAttribute('title') || watchButton?.getAttribute('aria-label') || watchButton?.textContent || '').trim().toLocaleLowerCase();
+          let episodeId;
+          if (watchButton && (watchLabel === 'xem' || watchLabel === 'xem ngay')) {
+            for (let controls = watchButton; controls && !episodeId; controls = controls.parentElement) {
+              episodeId = controls.querySelector('select')?.value;
+              if (controls === player || controls === document.body) break;
+            }
+          }
           if (episodeId) {
             const url = new URL('/watch/' + encodeURIComponent(episodeId), location.origin).href;
             if (${source.playUrlPattern}.test(url)) {
@@ -226,7 +238,8 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
               return;
             }
           }
-          if (target.closest('[data-episode-id], [data-episode-url], [data-episode], .art-episodes-item, .episode-item, .episode-link, button[title="Xem"]')) {
+          if (target.closest('[data-episode-id], [data-episode-url], [data-episode], .art-episodes-item, .episode-item, .episode-link') ||
+            (watchButton && (watchLabel === 'xem' || watchLabel === 'xem ngay'))) {
             pendingUserEpisodeUntil = performance.now() + 3000;
           }
         }

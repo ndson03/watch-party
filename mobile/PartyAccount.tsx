@@ -578,7 +578,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                                   <View style={styles.roomStatDivider} />
                                   <View style={styles.roomStat}>
                                     <Feather name="film" size={13} color={colors.muted} />
-                                    <Text numberOfLines={1} style={styles.roomStatText}>{room.movieCount ?? 0} phim</Text>
+                                    <Text numberOfLines={1} style={styles.roomStatText}>{room.watchCount ?? 0} phim/tập</Text>
                                   </View>
                                   <View style={styles.roomStatDivider} />
                                   <View style={styles.roomStat}>
@@ -589,8 +589,8 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                                 <View style={styles.roomActions}>
                                   {active ? (
                                     <Pressable accessibilityRole="button" onPress={onLeave} style={styles.secondaryAction}>
-                                      <Feather name="log-out" size={16} color={colors.danger} />
                                       <Text style={styles.secondaryActionText}>Rời phòng</Text>
+                                      <Feather name="log-out" size={16} color={colors.danger} />
                                     </Pressable>
                                   ) : (!closed || room.isOwner) ? (
                                     <Pressable accessibilityRole="button" disabled={!!reopeningRoomId}
@@ -599,8 +599,8 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                                       style={[styles.primaryAction, !!reopeningRoomId && styles.partyButtonDisabled]}>
                                       <Text style={styles.primaryActionText}>{closed ? 'Mở lại phòng' : 'Vào phòng'}</Text>
                                       {reopeningRoomId === room.id
-                                        ? <LoadingIndicator color={colors.onBrand} />
-                                        : <Feather name={closed ? 'rotate-ccw' : 'log-in'} size={16} color={colors.onBrand} />}
+                                        ? <LoadingIndicator color={closed ? colors.success : colors.info} />
+                                        : <Feather name={closed ? 'rotate-ccw' : 'log-in'} size={16} color={closed ? colors.success : colors.info} />}
                                     </Pressable>
                                   ) : (
                                     <View style={[styles.secondaryAction, styles.closedRoomAction]}>
@@ -907,9 +907,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   secondaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.surface },
   secondaryActionText: { color: colors.text, fontSize: 12, fontWeight: '600' },
   closedRoomAction: { backgroundColor: colors.dangerSurface },
-  removeRoomAction: { width: 42, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.dangerSurface },
-  primaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.brand },
-  primaryActionText: { color: colors.onBrand, fontSize: 12, fontWeight: '700' },
+  removeRoomAction: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: colors.dangerSurface },
+  primaryAction: { minHeight: 40, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: colors.accentSurface },
+  primaryActionText: { color: colors.text, fontSize: 12, fontWeight: '600' },
   backAction: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, paddingVertical: 3 },
   backText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
   authCard: { paddingVertical: 8, gap: 12 },

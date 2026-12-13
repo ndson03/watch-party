@@ -798,7 +798,15 @@ function WatchParty() {
                   return false;
                 }}
                 onMessage={({ nativeEvent }) => {
-                  if (!vieFlix.siteUrlPattern.test(nativeEvent.url)) return;
+                  if (!vieFlix.siteUrlPattern.test(nativeEvent.url)) {
+                    try {
+                      const selection = JSON.parse(nativeEvent.data);
+                      if (typeof selection?.url === 'string' && getPlaybackSource(selection.url) === vieFlix) {
+                        openPlaybackPage(selection.url, selection.userAction === true);
+                      }
+                    } catch { /* Ignore messages from unrelated frames. */ }
+                    return;
+                  }
                   if (nativeEvent.data.startsWith(browsePullPrefix)) {
                     const distance = Number(nativeEvent.data.slice(browsePullPrefix.length));
                     if (tab === 'Browser' && browserLoadPhase === 'settled' && Number.isFinite(distance)) {
@@ -902,16 +910,19 @@ function WatchParty() {
                     <PageLoadError description={`${code} · ${description}`} retry={() => partyView.current?.reload()} styles={styles} />
                   )}
                   onMessage={({ nativeEvent }) => {
-                    if (!playbackSource?.siteUrlPattern.test(nativeEvent.url)) return;
                     if (nativeEvent.data.startsWith('party-episode:') && inPlayback) {
                       const payload = nativeEvent.data.slice('party-episode:'.length);
                       try {
                         const episode = JSON.parse(payload);
-                        if (typeof episode?.url === 'string') selectPartyUrl(episode.url, episode.userAction === true);
+                        if (typeof episode?.url === 'string' && getPlaybackSource(episode.url) === playbackSource) {
+                          selectPartyUrl(episode.url, episode.userAction === true);
+                        }
                       } catch {
-                        selectPartyUrl(payload, false);
+                        if (getPlaybackSource(payload) === playbackSource) selectPartyUrl(payload, true);
                       }
+                      return;
                     }
+                    if (!playbackSource?.siteUrlPattern.test(nativeEvent.url)) return;
                     if (nativeEvent.data.startsWith('party-playback:') && inPlayback) {
                       try {
                         const event = JSON.parse(nativeEvent.data.slice('party-playback:'.length));

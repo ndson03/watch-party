@@ -251,7 +251,22 @@ export const vieFlixBrowserScript = vieFlixPageScript + `
         window.ReactNativeWebView.postMessage(JSON.stringify({ url, userAction: true }));
         return;
       }
-      if (target.closest('[data-episode-id], [data-episode-url], [data-episode], .art-episodes-item, .episode-item, .episode-link')) {
+      const button = target.closest('button, [role="button"]');
+      const label = (button?.getAttribute('title') || button?.getAttribute('aria-label') || button?.textContent || '').trim().toLocaleLowerCase();
+      if (label === 'xem' || label === 'xem ngay') {
+        const container = button.closest('form') || button.parentElement;
+        const episodeId = container?.querySelector('select')?.value;
+        if (episodeId) {
+          const url = new URL('/watch/' + encodeURIComponent(episodeId), location.origin).href;
+          if (${vieFlix.playUrlPattern}.test(url)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            window.ReactNativeWebView.postMessage(JSON.stringify({ url, userAction: true }));
+            return;
+          }
+        }
+      }
+      if (target.closest('[data-episode-id], [data-episode-url], [data-episode], .art-episodes-item, .episode-item, .episode-link') || label === 'xem' || label === 'xem ngay') {
         pendingUserEpisodeUntil = performance.now() + 3000;
       }
     }, true);
