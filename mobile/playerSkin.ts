@@ -11,6 +11,23 @@ export const playerSkin = `
   [data-watch-party-skin] :is(.art-notice, .art-state, .art-progress-tip, .vjs-mouse-display, .vjs-time-tooltip, media-status-indicator, media-seek-indicator) {
     display: none !important;
   }
+  [data-watch-party-skin] > .watch-party-seek-tip {
+    position: absolute;
+    z-index: 2147483647;
+    padding: 4px 7px;
+    border-radius: 9px;
+    background: rgba(18,18,18,.92);
+    color: white;
+    font: 600 12px/1.2 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, -100%);
+    transition: opacity .1s, visibility .1s;
+  }
+  [data-watch-party-skin] > .watch-party-seek-tip.is-visible { opacity: 1; visibility: visible; }
   [data-watch-party-skin] > .watch-party-previews {
     position: absolute;
     inset: 58px 22px 40px auto;
@@ -136,9 +153,13 @@ export const playerSkin = `
     border-radius: 99px;
     background: ${colors.selected};
   }
-  [data-watch-party-skin] .vjs-progress-holder .vjs-play-progress { background: #ef4444; }
+  [data-watch-party-skin] .vjs-progress-holder .vjs-play-progress {
+    border-radius: 99px;
+    background-color: transparent;
+    background-image: linear-gradient(90deg, #8c39ac 0%, #6846bd 53%, #4b54b9 100%);
+  }
   [data-watch-party-skin] .vjs-volume-level { background: ${colors.accent}; }
-  [data-watch-party-skin] .vjs-play-progress::before { color: #ef4444; }
+  [data-watch-party-skin] .vjs-play-progress::before { color: #8c39ac; }
   [data-watch-party-skin] .vjs-time-tooltip { font-size: 10px; padding: 2px 4px; }
   [data-watch-party-skin] .vjs-load-progress,
   [data-watch-party-skin] .vjs-load-progress div { background: rgba(255,255,255,.22); }

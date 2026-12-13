@@ -1,6 +1,7 @@
 import { playerIcons, playerSkin } from './playerSkin';
 import { getPlaybackSource, phimFoe, vieFlix, vieFlixPageScript } from './videoSources';
 import { isEmojiOnlyMessage } from './chatUtils';
+import { palettes } from './theme';
 
 const { siteUrlPattern, playUrlPattern } = phimFoe;
 
@@ -124,7 +125,10 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
           [data-watch-party-gif-picker].art-control-fullscreen,
           [data-watch-party-gif-picker].art-control-fullscreenWeb,
           [data-watch-party-gif-picker].vjs-fullscreen-control { display: none !important; }
-          [data-watch-party-vieflix] .art-progress-played { background-color: #ef4444 !important; }
+          [data-watch-party-vieflix] .art-progress-played {
+            background-color: transparent !important;
+            background-image: linear-gradient(90deg, #8c39ac 0%, #6846bd 53%, #4b54b9 100%) !important;
+          }
           [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="enter"] > :is(.art-icon-fullscreenOn, .art-icon-fullscreenWebOn),
           [data-watch-party-vieflix] .art-control[data-watch-party-fullscreen="exit"] > :is(.art-icon-fullscreenOff, .art-icon-fullscreenWebOff) {
             display: flex !important;
@@ -157,6 +161,10 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         let player;
         let chatButton;
         let unreadBadge;
+        let seekTip;
+        let seekingPointerId = null;
+        let seekingPointerType = '';
+        let activeSeekTrack = null;
         let landscapeMode = false;
         let chatOpen = false;
         let gifPickerOpen = false;
@@ -252,6 +260,85 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
             episodeUrl: location.pathname + location.search,
           }));
         }
+
+        function getSeekTrack(target) {
+          const control = target.closest('.vjs-progress-control, .art-control-progress, .art-progress');
+          if (!control || !player?.contains(control)) return null;
+          if (control.matches('.vjs-progress-control')) return control.querySelector('.vjs-progress-holder');
+          return control.matches('.art-progress') ? control : control.querySelector('.art-progress');
+        }
+
+        function formatSeekTime(seconds) {
+          const total = Math.max(0, Math.floor(seconds));
+          const hours = Math.floor(total / 3600);
+          const minutes = Math.floor(total / 60) % 60;
+          const remainder = total % 60;
+          return hours
+            ? hours + ':' + String(minutes).padStart(2, '0') + ':' + String(remainder).padStart(2, '0')
+            : Math.floor(total / 60) + ':' + String(remainder).padStart(2, '0');
+        }
+
+        function updateSeekTip(event, track) {
+          const video = player?.querySelector(videoSelector);
+          if (!player || !track || !video) return;
+          if (seekTip?.parentElement !== player) {
+            seekTip?.remove();
+            seekTip = document.createElement('div');
+            seekTip.className = 'watch-party-seek-tip';
+            seekTip.setAttribute('aria-hidden', 'true');
+            player.append(seekTip);
+          }
+          const trackRect = track.getBoundingClientRect();
+          const playerRect = player.getBoundingClientRect();
+          if (!trackRect.width || !playerRect.width) return;
+          const progress = Math.max(0, Math.min(1, (event.clientX - trackRect.left) / trackRect.width));
+          const seekTime = Number.isFinite(video.duration) && video.duration > 0
+            ? progress * video.duration
+            : (Number.isFinite(video.currentTime) ? video.currentTime : 0);
+          const left = Math.max(24, Math.min(playerRect.width - 24, event.clientX - playerRect.left));
+          seekTip.textContent = formatSeekTime(seekTime);
+          seekTip.style.left = left + 'px';
+          seekTip.style.top = Math.max(42, trackRect.top - playerRect.top - 26) + 'px';
+          seekTip.classList.add('is-visible');
+        }
+
+        function hideSeekTip() {
+          seekingPointerId = null;
+          seekingPointerType = '';
+          activeSeekTrack = null;
+          seekTip?.classList.remove('is-visible');
+        }
+
+        document.addEventListener('pointerdown', (event) => {
+          const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+          if (!target) return;
+          const track = getSeekTrack(target);
+          if (!track) return;
+          seekingPointerId = event.pointerId;
+          seekingPointerType = event.pointerType || '';
+          activeSeekTrack = track;
+          updateSeekTip(event, track);
+        }, true);
+        document.addEventListener('pointermove', (event) => {
+          if (event.pointerId === seekingPointerId && activeSeekTrack) updateSeekTip(event, activeSeekTrack);
+        }, true);
+        document.addEventListener('pointerup', (event) => {
+          if (event.pointerId === seekingPointerId && seekingPointerType !== 'touch') hideSeekTip();
+        }, true);
+        document.addEventListener('pointercancel', (event) => {
+          if (event.pointerId === seekingPointerId && seekingPointerType !== 'touch') hideSeekTip();
+        }, true);
+        document.addEventListener('touchmove', (event) => {
+          if (seekingPointerType !== 'touch' || !activeSeekTrack) return;
+          const touch = event.touches?.[0] || event.changedTouches?.[0];
+          if (touch) updateSeekTip(touch, activeSeekTrack);
+        }, { capture: true, passive: true });
+        document.addEventListener('touchend', () => {
+          if (seekingPointerType === 'touch') hideSeekTip();
+        }, true);
+        document.addEventListener('touchcancel', () => {
+          if (seekingPointerType === 'touch') hideSeekTip();
+        }, true);
 
         function markUserPlaybackAction(event) {
           const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
@@ -356,6 +443,9 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
         embedStatus.textContent = 'Nguồn nhúng không đồng bộ phát, dừng và tua';
 
         function clearPlayer() {
+          hideSeekTip();
+          seekTip?.remove();
+          seekTip = undefined;
           player?.removeAttribute(marker);
           player?.removeAttribute('data-watch-party-vieflix');
           chatButton?.remove();
