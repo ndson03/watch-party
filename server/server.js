@@ -65,6 +65,32 @@ app.post('/rooms', authenticated(async (req, res, account) => {
   }
   res.status(503).json({ error: 'Chưa tạo được mã phòng. Vui lòng thử lại.' });
 }));
+app.post('/rooms/:id/reopen', authenticated(async (req, res, account) => {
+  const { id } = req.params;
+  if (!roomCode.test(id)) return res.status(404).json({ error: 'Mã phòng không hợp lệ.' });
+
+  const canReopen = await inRoom(id, async () => {
+    const { rowCount } = await db.query(
+      `UPDATE rooms SET expires_at = CASE WHEN expires_at <= now() THEN now() + interval '10 minutes' ELSE expires_at END
+       WHERE id = $1 AND owner_id = $2`,
+      [id, account.id],
+    );
+    return rowCount > 0;
+  });
+  if (!canReopen) return res.status(404).json({ error: 'Không tìm thấy phòng bạn đã tạo.' });
+  res.json({ id });
+}));
+app.delete('/rooms/:id', authenticated(async (req, res, account) => {
+  const { id } = req.params;
+  if (!roomCode.test(id)) return res.status(404).json({ error: 'Mã phòng không hợp lệ.' });
+
+  const { rowCount } = await db.query(
+    'DELETE FROM room_members WHERE room_id = $1 AND account_id = $2',
+    [id, account.id],
+  );
+  if (!rowCount) return res.status(404).json({ error: 'Phòng không có trong danh sách của bạn.' });
+  res.status(204).end();
+}));
 app.get('/rooms/:id/history', authenticated(async (req, res, account) => {
   const { rowCount } = await db.query('SELECT 1 FROM room_members WHERE room_id = $1 AND account_id = $2', [req.params.id, account.id]);
   if (!rowCount) return res.status(404).json({ error: 'Không tìm thấy lịch sử phòng.' });
@@ -331,7 +357,7 @@ io.on('connection', (socket) => {
       !validGiphyUrl(url) || !validGiphyUrl(previewUrl) || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || width > 10000 || height > 10000) return { ok: false };
     const attachment = { type: 'gif', id, title: typeof title === 'string' ? title.slice(0, 120) : '', url, previewUrl, width, height };
     const validClientId = typeof clientMessageId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(clientMessageId) ? clientMessageId : undefined;
-    const message = await saveEvent(socket, room, 'chat', attachment.title || 'GIF', { attachment, clientMessageId: validClientId });
+    const message = await saveEvent(socket, room, 'chat', '', { attachment, clientMessageId: validClientId });
     return { message };
   });
   socket.on('disconnect', () => {
