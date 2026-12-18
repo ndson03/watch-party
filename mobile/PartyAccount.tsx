@@ -1,8 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, BackHandler, Keyboard, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { LoadingIndicator } from './LoadingIndicator';
 import { PullRefreshIndicator, pullRefreshThreshold } from './PullRefreshIndicator';
@@ -157,6 +157,77 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   );
 }
 
+type DialogAction = {
+  text: string;
+  style?: 'cancel' | 'destructive';
+  icon?: keyof typeof Feather.glyphMap;
+  onPress?: () => void;
+};
+
+type DialogRequest = { title: string; message: string; actions: DialogAction[] };
+type ShowDialog = (title: string, message: string, actions?: DialogAction[]) => void;
+
+const PartyDialogContext = createContext<{ showDialog: ShowDialog; dialogOpen: boolean } | null>(null);
+
+export function usePartyDialog() {
+  const context = useContext(PartyDialogContext);
+  if (!context) throw new Error('PartyDialogProvider is required');
+  return context;
+}
+
+function PartyDialog({ title, subtitle, children, actions, onClose }: {
+  title: string; subtitle?: string; children: ReactNode; actions: ReactNode; onClose: () => void;
+}) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  return (
+    <Modal visible transparent animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
+      <View style={styles.dialogBackdrop}>
+        <View style={styles.dialogCard} accessibilityViewIsModal>
+          <View>
+            <Text accessibilityRole="header" style={styles.profileName}>{title}</Text>
+            {subtitle && <Text style={styles.muted}>{subtitle}</Text>}
+          </View>
+          {children}
+          <View style={styles.dialogActions}>{actions}</View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function PartyDialogProvider({ children }: { children: ReactNode }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const [dialog, setDialog] = useState<DialogRequest>();
+  const showDialog = useCallback<ShowDialog>((title, message, actions = [{ text: 'Đóng' }]) => {
+    setDialog({ title, message, actions });
+  }, []);
+  const dialogOpen = Boolean(dialog);
+  const context = useMemo(() => ({ showDialog, dialogOpen }), [showDialog, dialogOpen]);
+
+  return (
+    <PartyDialogContext.Provider value={context}>
+      {children}
+      {dialog && (
+        <PartyDialog title={dialog.title} onClose={() => setDialog(undefined)} actions={dialog.actions.map((action) => (
+          <Button key={action.text} label={action.text}
+            icon={action.icon ?? (action.style === 'cancel' ? 'x' : 'check')}
+            variant={action.style === 'destructive' ? 'danger' : action.style === 'cancel' ? 'secondary' : 'primary'}
+            onPress={() => {
+              setDialog(undefined);
+              action.onPress?.();
+            }} />
+        ))}>
+          <ScrollView style={styles.dialogBody}>
+            <Text style={styles.dialogText}>{dialog.message}</Text>
+          </ScrollView>
+        </PartyDialog>
+      )}
+    </PartyDialogContext.Provider>
+  );
+}
+
 export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, vieFlixDomain, onVieFlixConfigChange, onLogout, onLeave, onJoin, onBack, visible }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id?: string) => void;
   quickMessages: string[]; onQuickMessagesChange: (messages: string[]) => void;
@@ -169,6 +240,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
 }) {
   const { colors, mode } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { showDialog } = usePartyDialog();
   const { revealFocusedInput, scrollProps } = useKeyboardScroll();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -323,14 +395,14 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
       setRooms((current) => current.filter((item) => item.id !== room.id));
       if (room.id === roomId) onJoin(undefined);
     } catch (failure) {
-      if (profileMounted.current) Alert.alert('Không thể xóa phòng', (failure as Error).message);
+      if (profileMounted.current) showDialog('Không thể xóa phòng', (failure as Error).message);
     } finally {
       if (profileMounted.current) setDeletingRoomId(undefined);
     }
   }
 
   function confirmRemoveRoom(room: RoomSummary) {
-    Alert.alert(
+    showDialog(
       'Xóa khỏi danh sách của bạn?',
       'Phòng và lịch sử vẫn được giữ trên máy chủ. Thao tác này không ảnh hưởng đến danh sách của những người khác.',
       [
@@ -393,14 +465,15 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             </View>
             <ThemeToggle />
             <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất" disabled={!!reopeningRoomId} onPress={() => {
-              Alert.alert('Đăng xuất?', roomId ? 'Bạn cũng sẽ rời phòng xem chung hiện tại.' : 'Bạn sẽ cần đăng nhập lại để sử dụng Party.', [
+              showDialog('Đăng xuất?', roomId ? 'Bạn cũng sẽ rời phòng xem chung hiện tại.' : 'Bạn sẽ cần đăng nhập lại để sử dụng Party.', [
                 { text: 'Hủy', style: 'cancel' },
                 {
                   text: 'Đăng xuất',
                   style: 'destructive',
+                  icon: 'log-out',
                   onPress: () => {
                     void account.logout().then(() => { setRooms([]); setSelected(undefined); setDomainDraft(undefined); onLogout(); })
-                      .catch((failure) => Alert.alert('Không thể đăng xuất', failure.message));
+                      .catch((failure) => showDialog('Không thể đăng xuất', failure.message));
                   },
                 },
               ]);
@@ -875,6 +948,11 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   muted: { color: colors.muted },
   partyTitle: { color: colors.text, fontSize: 28, fontWeight: '700' },
   loginGate: { gap: 16, paddingTop: 4 },
+  dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.55)' },
+  dialogCard: { width: '100%', maxWidth: 460, maxHeight: '85%', gap: 14, borderRadius: 20, padding: 20, backgroundColor: colors.screen },
+  dialogBody: { flexGrow: 0, flexShrink: 1 },
+  dialogText: { color: colors.text, lineHeight: 22 },
+  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
   partyButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14, borderRadius: 13, backgroundColor: colors.surface },
   partyButtonPrimary: { backgroundColor: colors.brand },
   partyButtonDanger: { backgroundColor: colors.dangerSurface },

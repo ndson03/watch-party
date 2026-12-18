@@ -4,7 +4,7 @@ import { lockAsync, OrientationLock, unlockAsync } from 'expo-screen-orientation
 import { Accelerometer } from 'expo-sensors';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { type ComponentRef, type ReactNode, type Ref, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Dimensions, Easing, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Dimensions, Easing, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { Image } from 'expo-image';
@@ -16,7 +16,7 @@ import { ChatBubbleGradient, ChatGradientCell, ChatGradientViewport } from './Ch
 import { browsePullPrefix, createVieFlixBrowserScript, createVieFlixPageScript, createVieFlixSource, getPlaybackSource } from './videoSources';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
-import { PartyLobby, PartyProfile, shareRoom, usePartyAccount } from './PartyAccount';
+import { PartyDialogProvider, PartyLobby, PartyProfile, shareRoom, usePartyAccount, usePartyDialog } from './PartyAccount';
 import { partyRequest, roomCodePattern, type GifAttachment, type RoomEvent, type VieFlixConfig } from './partyApi';
 import { isEmojiOnlyMessage } from './chatUtils';
 
@@ -150,6 +150,7 @@ function PlayerLoadingPlaceholder({ styles }: { styles: ReturnType<typeof create
 
 function WatchParty() {
   const { colors, mode } = useTheme();
+  const { showDialog } = usePartyDialog();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const browserView = useRef<WebView<unknown>>(null);
   const [browserPull] = useState(() => new Animated.Value(0));
@@ -663,11 +664,11 @@ function WatchParty() {
       setRequestedLandscape(nextLandscape);
     } catch (error) {
       console.warn('Could not change screen orientation', error);
-      Alert.alert('Không đổi được hướng màn hình', 'Hãy bật tự động xoay rồi thử lại.');
+      showDialog('Không đổi được hướng màn hình', 'Hãy bật tự động xoay rồi thử lại.');
     } finally {
       changingOrientation.current = false;
     }
-  }, [inPlayback, landscape, requestedLandscape]);
+  }, [inPlayback, landscape, requestedLandscape, showDialog]);
 
   useEffect(() => {
     if (!party) return;
@@ -780,9 +781,9 @@ function WatchParty() {
 
   function confirmLeaveRoom() {
     if (!roomId) return;
-    Alert.alert('Thoát phòng?', 'Bạn sẽ rời phiên xem chung hiện tại.', [
+    showDialog('Thoát phòng?', 'Bạn sẽ rời phiên xem chung hiện tại.', [
       { text: 'Hủy', style: 'cancel' },
-      { text: 'Thoát phòng', style: 'destructive', onPress: async () => { await leaveRoom(); switchRoom(); } },
+      { text: 'Thoát phòng', style: 'destructive', icon: 'log-out', onPress: async () => { await leaveRoom(); switchRoom(); } },
     ]);
   }
 
@@ -1449,7 +1450,7 @@ function WatchParty() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <ThemeProvider><WatchParty /></ThemeProvider>
+      <ThemeProvider><PartyDialogProvider><WatchParty /></PartyDialogProvider></ThemeProvider>
     </SafeAreaProvider>
   );
 }
