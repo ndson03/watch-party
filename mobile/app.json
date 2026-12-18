@@ -3,18 +3,18 @@
     "name": "Watch Party",
     "slug": "watch-party",
     "scheme": "watchparty",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "default",
     "icon": "./assets/watch-party-icon-1.3.0.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "4"
+      "buildNumber": "5"
     },
     "android": {
       "package": "com.watchparty.mobile",
       "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"],
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#101014",
         "foregroundImage": "./assets/watch-party-foreground-1.3.0.png"
