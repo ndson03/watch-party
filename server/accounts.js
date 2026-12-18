@@ -4,6 +4,23 @@ const { db } = require('./db');
 
 const scrypt = promisify(crypto.scrypt);
 const tokenHash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const adminUsername = 'ndson';
+
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const key = await scrypt(password, salt, 64);
+  return `${salt}:${key.toString('hex')}`;
+}
+
+async function initializeAdmin() {
+  const password = process.env.WATCH_PARTY_ADMIN_PASSWORD;
+  if (!password) return;
+  if (password.length < 16 || password.length > 128) {
+    throw new Error('WATCH_PARTY_ADMIN_PASSWORD must be 16–128 characters');
+  }
+  await db.query('INSERT INTO accounts VALUES ($1,$2,$2,$3) ON CONFLICT (username) DO NOTHING',
+    [crypto.randomUUID(), adminUsername, await hashPassword(password)]);
+}
 
 async function findSession(token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return undefined;
@@ -43,11 +60,10 @@ function registerAccountRoutes(app) {
     }
     let account;
     if (action === 'register') {
+      if (username === adminUsername) return res.status(409).json({ error: 'Tên đăng nhập đã được dành riêng.' });
       const nickname = typeof req.body.nickname === 'string' ? req.body.nickname.trim().slice(0, 40) || username : username;
-      const salt = crypto.randomBytes(16).toString('hex');
-      const key = await scrypt(password, salt, 64);
       const result = await db.query(`INSERT INTO accounts VALUES ($1,$2,$3,$4) ON CONFLICT (username) DO NOTHING
-        RETURNING id, username, nickname`, [crypto.randomUUID(), username, nickname, `${salt}:${key.toString('hex')}`]);
+        RETURNING id, username, nickname`, [crypto.randomUUID(), username, nickname, await hashPassword(password)]);
       account = result.rows[0];
       if (!account) return res.status(409).json({ error: 'Tên đăng nhập đã được dùng.' });
     } else {
@@ -67,4 +83,4 @@ function registerAccountRoutes(app) {
   app.get('/auth/me', authenticated((_req, res, account) => res.json(account)));
 }
 
-module.exports = { findSession, authenticated, registerAccountRoutes };
+module.exports = { adminUsername, initializeAdmin, route, findSession, authenticated, registerAccountRoutes };

@@ -6,6 +6,13 @@ db.on('error', (error) => console.error('PostgreSQL connection error', error.mes
 async function initialize() {
   if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL before starting the server');
   await db.query(`
+    CREATE TABLE IF NOT EXISTS vieflix_config (
+      singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+      domain text NOT NULL,
+      "previousDomains" text[] NOT NULL DEFAULT '{}',
+      revision integer NOT NULL DEFAULT 0
+    );
+    INSERT INTO vieflix_config (domain) VALUES ('vieflix.pro') ON CONFLICT DO NOTHING;
     CREATE TABLE IF NOT EXISTS accounts (
       id uuid PRIMARY KEY, username text UNIQUE NOT NULL, nickname text NOT NULL, password text NOT NULL
     );

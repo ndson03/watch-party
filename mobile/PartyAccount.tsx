@@ -6,7 +6,7 @@ import { ActivityIndicator, Alert, Animated, BackHandler, Keyboard, Pressable, S
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { LoadingIndicator } from './LoadingIndicator';
 import { PullRefreshIndicator, pullRefreshThreshold } from './PullRefreshIndicator';
-import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary } from './partyApi';
+import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary, type VieFlixConfig } from './partyApi';
 import { isEmojiOnlyMessage } from './chatUtils';
 import { useTheme, type ThemeColors } from './theme';
 
@@ -157,9 +157,11 @@ function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
   );
 }
 
-export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, onLogout, onLeave, onJoin, onBack, visible }: {
+export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, vieFlixDomain, onVieFlixConfigChange, onLogout, onLeave, onJoin, onBack, visible }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id?: string) => void;
   quickMessages: string[]; onQuickMessagesChange: (messages: string[]) => void;
+  vieFlixDomain: string;
+  onVieFlixConfigChange: (config: VieFlixConfig) => void;
   bottomInset: number;
   connected: boolean;
   onBack: () => void;
@@ -191,7 +193,26 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   const historyScrollRoomRef = useRef<string | undefined>(undefined);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [quickMessageDraft, setQuickMessageDraft] = useState('');
+  const [domainDraft, setDomainDraft] = useState<string>();
+  const [savingDomain, setSavingDomain] = useState(false);
   const token = account.session?.token;
+  const isAdmin = account.session?.account.username === 'ndson';
+  const canSaveDomain = Boolean(domainDraft?.trim() && domainDraft.trim() !== vieFlixDomain && !savingDomain);
+
+  async function saveVieFlixDomain() {
+    if (!token || !isAdmin || !canSaveDomain) return;
+    setSavingDomain(true);
+    setError('');
+    try {
+      const config = await partyRequest<VieFlixConfig>('/config/vieflix', token, { domain: domainDraft });
+      onVieFlixConfigChange(config);
+      setDomainDraft(undefined);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setSavingDomain(false);
+    }
+  }
 
   useEffect(() => {
     roomListOffset.current = 0;
@@ -378,7 +399,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                   text: 'Đăng xuất',
                   style: 'destructive',
                   onPress: () => {
-                    void account.logout().then(() => { setRooms([]); setSelected(undefined); onLogout(); })
+                    void account.logout().then(() => { setRooms([]); setSelected(undefined); setDomainDraft(undefined); onLogout(); })
                       .catch((failure) => Alert.alert('Không thể đăng xuất', failure.message));
                   },
                 },
@@ -500,6 +521,24 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             </View>
           ) : (
             <View key="room-list" style={styles.section}>
+              {isAdmin && (
+                <View style={styles.quickSettingsCard}>
+                  <View style={styles.quickSettingsHeading}>
+                    <Feather name="globe" size={19} color={colors.accent} />
+                    <Text style={styles.quickSettingsTitle}>Tên miền Vieflix</Text>
+                  </View>
+                  <View style={styles.quickSettingsInputRow}>
+                    <TextInput accessibilityLabel="Tên miền Vieflix" keyboardAppearance={mode}
+                      value={domainDraft ?? vieFlixDomain} onChangeText={setDomainDraft}
+                      onSubmitEditing={() => void saveVieFlixDomain()} editable={!savingDomain}
+                      autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="done"
+                      maxLength={257} placeholder="vieflix.mom" placeholderTextColor={colors.muted}
+                      style={styles.quickSettingsInput} />
+                    <Button label={savingDomain ? 'Đang lưu…' : 'Lưu'} icon="save" variant="primary"
+                      disabled={!canSaveDomain} onPress={() => void saveVieFlixDomain()} />
+                  </View>
+                </View>
+              )}
               <View style={styles.quickSettingsCard}>
                 <Pressable accessibilityRole="button" accessibilityState={{ expanded: quickSettingsOpen }}
                   onPress={() => setQuickSettingsOpen((open) => !open)} style={styles.quickSettingsHeading}>

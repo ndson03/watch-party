@@ -1,5 +1,5 @@
 import { playerIcons, playerSkin } from './playerSkin';
-import { getPlaybackSource, phimFoe, vieFlix, vieFlixPageScript } from './videoSources';
+import { createVieFlixPageScript, getPlaybackSource, phimFoe, type VieFlixSource } from './videoSources';
 import { isEmojiOnlyMessage } from './chatUtils';
 import { palettes } from './theme';
 
@@ -43,11 +43,11 @@ export const phimFoeBrowserScript = `
   true;
 `;
 
-export function playerPageScript(playUrl: string | undefined, landscape: boolean, chatVisible: boolean, unread: number, previews: {
+export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undefined, landscape: boolean, chatVisible: boolean, unread: number, previews: {
   id: string; content: string; expiresAt: number;
   attachment?: { type: string; previewUrl?: string; url?: string; title?: string; width?: number; height?: number } | null;
 }[] = [], gifPickerVisible = false) {
-  const source = playUrl && getPlaybackSource(playUrl);
+  const source = playUrl && getPlaybackSource(playUrl, vieFlix);
   if (!source) return 'true;';
   const usesArtPlayer = source === vieFlix;
   const previewData = previews.map(({ id, content, expiresAt, attachment }) => ({
@@ -57,7 +57,7 @@ export function playerPageScript(playUrl: string | undefined, landscape: boolean
       width: attachment.width, height: attachment.height,
     } : undefined,
   }));
-  return (usesArtPlayer ? vieFlixPageScript : '') + `
+  return (usesArtPlayer ? createVieFlixPageScript(vieFlix) : '') + `
     (() => {
       if (!${source.siteUrlPattern}.test(location.href)) return;
 

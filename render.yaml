@@ -10,6 +10,8 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: WATCH_PARTY_ADMIN_PASSWORD
+        sync: false
       - key: GIPHY_API_KEY_ANDROID
         sync: false
       - key: GIPHY_API_KEY_IOS

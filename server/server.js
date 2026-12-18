@@ -14,11 +14,13 @@ const { Server } = require('socket.io');
 const cors = require('cors');
 const crypto = require('node:crypto');
 const { db, initialize, history, readReceipts } = require('./db');
-const { authenticated, findSession, registerAccountRoutes } = require('./accounts');
+const { authenticated, findSession, initializeAdmin, registerAccountRoutes } = require('./accounts');
+const { getVieFlixConfig, matchVieFlixEpisode, registerVieFlixRoutes } = require('./vieflix');
 
 const app = express();
 app.use(cors(), express.json({ limit: '16kb' }));
 registerAccountRoutes(app);
+registerVieFlixRoutes(app);
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 16_384 });
 const liveRooms = new Map();
@@ -266,13 +268,20 @@ io.on('connection', (socket) => {
   onActiveRoom(socket, 'SELECT_EPISODE', async (room, { playUrl }) => {
     if (typeof playUrl !== 'string' || playUrl.length > 1500) return;
     const isPhimFoe = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[a-zA-Z0-9_-]+(?:\?[^#\s]*)?$/.test(playUrl);
-    const isVieFlix = /^https:\/\/(?:www\.)?vieflix\.pro\/phim\/([a-z0-9-]+)\/(?!trailer(?:[/?]|$))[a-z0-9-]+\/?(?:\?[^#\s]*)?$/.exec(playUrl);
+    const config = isPhimFoe ? undefined : await getVieFlixConfig();
+    const isVieFlix = config && matchVieFlixEpisode(playUrl, config);
     if (!isPhimFoe && !isVieFlix) return;
     const previousUrl = room.playback.playUrl;
     const nextUrl = new URL(playUrl);
     const previous = previousUrl ? new URL(previousUrl) : undefined;
+    if (isVieFlix) {
+      if (nextUrl.hostname !== config.domain && nextUrl.hostname !== 'www.' + config.domain) {
+        nextUrl.hostname = config.domain;
+        playUrl = nextUrl.href;
+      }
+    }
     const sameMovie = isVieFlix
-      ? previous && /^(?:www\.)?vieflix\.pro$/.test(previous.hostname) && previous.pathname.startsWith('/phim/' + isVieFlix[1] + '/')
+      ? matchVieFlixEpisode(previousUrl, config)?.[1] === isVieFlix[1]
       : previous?.pathname === nextUrl.pathname;
     const content = sameMovie ? 'đã chuyển tập' : 'đã chuyển phim';
     const playback = { playUrl, currentTime: 0, isPlaying: false,
@@ -407,7 +416,7 @@ io.on('connection', (socket) => {
   });
 });
 
-initialize().then(() => {
+initialize().then(initializeAdmin).then(() => {
   setInterval(() => {
     for (const id of liveRooms.keys()) {
       void inRoom(id, async () => {

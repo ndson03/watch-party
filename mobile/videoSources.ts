@@ -1,7 +1,5 @@
 const phimFoeSite = /^https:\/\/(?:www\.)?phimfoe\.com(?:[/?#]|$)/;
 const phimFoePlayback = /^https:\/\/(?:www\.)?phimfoe\.com\/(?:api\/play|watch)\/[a-zA-Z0-9_-]+(?:\?[^#\s]*)?$/;
-const vieFlixSite = /^https:\/\/(?:www\.)?vieflix\.pro(?:[/?#]|$)/;
-const vieFlixPlayback = /^https:\/\/(?:www\.)?vieflix\.pro\/phim\/[a-z0-9-]+\/(?!trailer(?:[/?]|$))[a-z0-9-]+\/?(?:\?[^#\s]*)?$/;
 const vieFlixTitleBranding = /^vieflix(?:\s*[-|]\s*|$)|\s*[-|]\s*vieflix$/gi;
 export const browsePullPrefix = 'watch-party-browse-pull:';
 
@@ -13,20 +11,23 @@ export const phimFoe = {
   videoSelector: 'video.vjs-tech',
 };
 
-export const vieFlix = {
-  home: 'https://vieflix.pro/',
-  siteUrlPattern: vieFlixSite,
-  playUrlPattern: vieFlixPlayback,
-  playerSelector: '.art-video-player',
-  videoSelector: 'video.art-video',
-  embedSelector: '.aspect-video.bg-black > iframe[allowfullscreen]',
-};
+export function createVieFlixSource(domain: string) {
+  const origin = String.raw`^https://(?:www\.)?${domain.replace(/\./g, '\\.')}`;
+  return {
+    home: `https://${domain}/`,
+    siteUrlPattern: new RegExp(origin + '(?:[/?#]|$)'),
+    playUrlPattern: new RegExp(origin + String.raw`/phim/[a-z0-9-]+/(?!trailer(?:[/?]|$))[a-z0-9-]+/?(?:\?[^#\s]*)?$`),
+    playerSelector: '.art-video-player',
+    videoSelector: 'video.art-video',
+    embedSelector: '.aspect-video.bg-black > iframe[allowfullscreen]',
+  };
+}
 
-const videoSources = [vieFlix, phimFoe];
+export type VieFlixSource = ReturnType<typeof createVieFlixSource>;
 
-export function getPlaybackSource(url: string) {
+export function getPlaybackSource(url: string, vieFlix: VieFlixSource) {
   if (url.length > 1500) return;
-  return videoSources.find((source) => source.playUrlPattern.test(url));
+  return [vieFlix, phimFoe].find((source) => source.playUrlPattern.test(url));
 }
 
 const telegramLinks = 'a:is([href^="https://t.me/"], [href^="https://telegram.me/"], [href^="tg:"])';
@@ -99,7 +100,7 @@ const vieFlixPageStyles = `
   }
 `;
 
-export const vieFlixPageScript = `
+export const createVieFlixPageScript = (vieFlix: VieFlixSource) => `
   (function hideVieFlixPageChrome() {
     if (location.href === 'about:blank' && document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', hideVieFlixPageChrome, { once: true });
@@ -276,7 +277,7 @@ export const vieFlixPageScript = `
   true;
 `;
 
-export const vieFlixBrowserScript = vieFlixPageScript + `
+export const createVieFlixBrowserScript = (vieFlix: VieFlixSource) => createVieFlixPageScript(vieFlix) + `
   (() => {
     if (!${vieFlix.siteUrlPattern}.test(location.href) || window.watchPartyBrowserListening) return;
     window.watchPartyBrowserListening = true;

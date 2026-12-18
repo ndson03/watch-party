@@ -1,6 +1,7 @@
 export const serverUrl = process.env.EXPO_PUBLIC_PARTY_SERVER_URL?.replace(/\/$/, '');
 
 export type Account = { id: string; username: string; nickname: string };
+export type VieFlixConfig = { domain: string; previousDomains: string[]; revision: number };
 export type RoomSummary = { id: string; name?: string | null; isOwner: boolean; closed: boolean; createdAt: string; watchCount?: number; activeSeconds?: number };
 export type RoomPresence = { name: string | null; memberCount: number };
 export const roomCodePattern = /^\d{6}$/;
