@@ -1,4 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
+import { Directory, File, Paths } from 'expo-file-system';
+import { getContentUriAsync } from 'expo-file-system/legacy';
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
@@ -9,6 +11,7 @@ import { PullRefreshIndicator, pullRefreshThreshold } from './PullRefreshIndicat
 import { partyRequest, roomCodePattern, type Account, type RoomEvent, type RoomPresence, type RoomSummary, type VieFlixConfig } from './partyApi';
 import { isEmojiOnlyMessage } from './chatUtils';
 import { useTheme, type ThemeColors } from './theme';
+import type { useAppUpdate } from './useAppUpdate';
 
 export function shareRoom(id: string) {
   return Share.share({ message: id });
@@ -229,11 +232,109 @@ export function PartyDialogProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, vieFlixDomain, onVieFlixConfigChange, onLogout, onLeave, onJoin, onBack, visible }: {
+const downloadMegabytes = new Intl.NumberFormat('vi-VN', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+export function AppUpdateDialog({ update, onClose }: {
+  update: ReturnType<typeof useAppUpdate>['prompt'];
+  onClose: () => void;
+}) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { showDialog, dialogOpen } = usePartyDialog();
+  const [installing, setInstalling] = useState(false);
+  const [progress, setProgress] = useState<{ percent: number; downloadedMB: number; totalMB?: number }>();
+  const [downloadedUrl, setDownloadedUrl] = useState<string>();
+  if (!update || dialogOpen) return null;
+  const downloaded = downloadedUrl === update.apkUrl;
+
+  async function install(apk: NonNullable<typeof update>) {
+    if (installing) return;
+    setInstalling(true);
+    const directory = new Directory(Paths.cache, 'app-update');
+    const destination = new File(directory, 'update.apk');
+    try {
+      if (!downloaded || !destination.exists) {
+        setDownloadedUrl(undefined);
+        setProgress({ percent: 0, downloadedMB: 0 });
+        try {
+          directory.create({ idempotent: true });
+          await File.downloadFileAsync(apk.apkUrl, destination, {
+            idempotent: true,
+            onProgress: ({ bytesWritten, totalBytes }) => {
+              const downloadedMB = Math.round(bytesWritten / 100_000) / 10;
+              const totalMB = totalBytes > 0 ? totalBytes / 1_000_000 : undefined;
+              const percent = totalBytes > 0 ? Math.min(99, Math.floor(bytesWritten * 100 / totalBytes)) : 0;
+              setProgress((current) => current?.percent === percent && current.downloadedMB === downloadedMB &&
+                current.totalMB === totalMB ? current : { percent, downloadedMB, totalMB });
+            },
+          });
+        } catch {
+          if (destination.exists) {
+            try { destination.delete(); } catch { /* Android can clear or lock the cache. */ }
+          }
+          setProgress(undefined);
+          showDialog('Không tải được bản cập nhật', 'Vui lòng thử lại sau.');
+          return;
+        }
+        setDownloadedUrl(apk.apkUrl);
+        const totalMB = destination.size / 1_000_000;
+        setProgress({ percent: 100, downloadedMB: totalMB, totalMB });
+      }
+      const { startActivityAsync } = await import('expo-intent-launcher');
+      await startActivityAsync('android.intent.action.VIEW', {
+        data: await getContentUriAsync(destination.uri),
+        type: 'application/vnd.android.package-archive',
+        flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+      });
+    } catch {
+      showDialog('Không mở được trình cài đặt', __DEV__
+        ? 'APK đã tải xong. Hãy thử bước cài đặt trên bản Watch Party Android.'
+        : 'APK đã tải xong. Hãy cho phép Watch Party cài ứng dụng từ nguồn này rồi thử lại.');
+    } finally {
+      setInstalling(false);
+    }
+  }
+
+  return (
+    <PartyDialog title="Cập nhật ứng dụng" subtitle={`Phiên bản ${update.version}`}
+      onClose={() => { if (!installing) onClose(); }} actions={
+        <>
+          <Button label="Để sau" icon="x" disabled={installing} onPress={onClose} />
+          <Button label="Cài đặt" icon="download" variant="primary" busy={installing}
+            disabled={installing} onPress={() => void install(update)} />
+        </>
+      }>
+      <ScrollView style={styles.dialogBody}>
+        <Text selectable style={styles.dialogText}>{update.notes || 'Bản phát hành này chưa có mô tả.'}</Text>
+      </ScrollView>
+      {progress !== undefined && (
+        <View style={styles.updateProgress}>
+          <Text style={styles.muted}>
+            {downloaded ? 'Đã tải xong' : 'Đang tải'} · {progress.totalMB === undefined ? '—' : `${progress.percent}%`}
+            {' · '}{downloadMegabytes.format(progress.downloadedMB)} / {progress.totalMB === undefined ? '—' : downloadMegabytes.format(progress.totalMB)} MB
+          </Text>
+          <View accessible accessibilityRole="progressbar"
+            accessibilityLabel="Tiến trình tải bản cập nhật" accessibilityValue={progress.totalMB === undefined
+              ? { text: `Đã tải ${downloadMegabytes.format(progress.downloadedMB)} MB` }
+              : { min: 0, max: 100, now: progress.percent }}
+            style={styles.updateProgressTrack}>
+            <View style={[styles.updateProgressFill, { width: `${progress.percent}%` }]} />
+          </View>
+        </View>
+      )}
+    </PartyDialog>
+  );
+}
+
+export function PartyProfile({ account, roomId, connected, bottomInset, quickMessages, onQuickMessagesChange, vieFlixDomain, onVieFlixConfigChange, appUpdate, onLogout, onLeave, onJoin, onBack, visible }: {
   account: ReturnType<typeof usePartyAccount>; roomId?: string; onLogout: () => void; onLeave: () => void; onJoin: (id?: string) => void;
   quickMessages: string[]; onQuickMessagesChange: (messages: string[]) => void;
   vieFlixDomain: string;
   onVieFlixConfigChange: (config: VieFlixConfig) => void;
+  appUpdate: ReturnType<typeof useAppUpdate>;
   bottomInset: number;
   connected: boolean;
   onBack: () => void;
@@ -453,6 +554,38 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
     setError('');
   }
 
+  const versionSettings = appUpdate.installedVersion && (
+        <View style={styles.quickSettingsCard}>
+          <Pressable disabled={!appUpdate.available}
+            accessibilityRole={appUpdate.available ? 'button' : undefined}
+            accessibilityState={appUpdate.available ? { expanded: updateSettingsOpen } : undefined}
+            style={styles.quickSettingsHeading} onPress={() => setUpdateSettingsOpen((open) => !open)}>
+            <Feather name="info" size={19} color={colors.accent} />
+            <Text style={[styles.quickSettingsTitle, styles.profileIdentity]}>Phiên bản ứng dụng</Text>
+            <Text style={styles.muted}>
+              {appUpdate.installedVersion}{appUpdate.installedBuild ? ` (${appUpdate.installedBuild})` : ''}
+            </Text>
+            {appUpdate.available && <Feather name={updateSettingsOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.muted} />}
+          </Pressable>
+          {appUpdate.available && updateSettingsOpen && (
+            <>
+              <Text accessibilityLiveRegion="polite" style={[styles.muted, styles.updateStatus]}>
+                {appUpdate.message || (appUpdate.update
+                  ? `Có bản cập nhật ${appUpdate.update.version}`
+                  : '')}
+              </Text>
+              <View style={[styles.quickSettingsInputRow, styles.updateActions]}>
+                <Button label="Kiểm tra" icon="refresh-cw" busy={appUpdate.checking}
+                  disabled={appUpdate.checking} onPress={() => void appUpdate.check(true)} />
+                {appUpdate.update && (
+                  <Button label="Chi tiết" icon="info" onPress={() => appUpdate.openPrompt(appUpdate.update)} />
+                )}
+              </View>
+            </>
+          )}
+        </View>
+  );
+
   const settingsButton = (
     <Pressable accessibilityRole="button" accessibilityLabel="Cài đặt"
       onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }} style={styles.iconButton}>
@@ -514,6 +647,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
                 )}
               </View>
             )}
+            {versionSettings}
             {isAdmin && (
               <View style={styles.quickSettingsCard}>
                 <View style={styles.quickSettingsHeading}>
@@ -982,10 +1116,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   partyButtonDanger: { backgroundColor: colors.dangerSurface },
   partyButtonDisabled: { opacity: 0.48 },
   partyButtonSpinner: { width: 18, height: 18 },
+  updateStatus: { minHeight: 40, lineHeight: 20 },
+  updateActions: { flexWrap: 'wrap' },
   dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.55)' },
   dialogCard: { width: '100%', maxWidth: 460, maxHeight: '85%', gap: 14, borderRadius: 20, padding: 20, backgroundColor: colors.screen },
   dialogBody: { flexGrow: 0, flexShrink: 1 },
   dialogText: { color: colors.text, lineHeight: 22 },
+  updateProgress: { gap: 6 },
+  updateProgressTrack: { height: 5, borderRadius: 3, backgroundColor: colors.surface, overflow: 'hidden' },
+  updateProgressFill: { height: '100%', backgroundColor: colors.brand },
   dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
   partyButtonText: { color: colors.text, fontSize: 13, fontWeight: '600' },
   partyButtonTextPrimary: { color: colors.onBrand, fontWeight: '700' },

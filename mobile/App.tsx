@@ -16,7 +16,8 @@ import { ChatBubbleGradient, ChatGradientCell, ChatGradientViewport } from './Ch
 import { browsePullPrefix, createVieFlixBrowserScript, createVieFlixPageScript, createVieFlixSource, getPlaybackSource } from './videoSources';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
-import { PartyDialogProvider, PartyLobby, PartyProfile, shareRoom, usePartyAccount, usePartyDialog } from './PartyAccount';
+import { useAppUpdate } from './useAppUpdate';
+import { AppUpdateDialog, PartyDialogProvider, PartyLobby, PartyProfile, shareRoom, usePartyAccount, usePartyDialog } from './PartyAccount';
 import { partyRequest, roomCodePattern, type GifAttachment, type RoomEvent, type VieFlixConfig } from './partyApi';
 import { isEmojiOnlyMessage } from './chatUtils';
 
@@ -217,6 +218,7 @@ function WatchParty() {
   const [loadedQuickMessageKey, setLoadedQuickMessageKey] = useState<string>();
   const quickMessageStorageKey = account.session ? `watch-party-quick-messages-${account.session.account.id}` : undefined;
   const [roomId, setRoomId] = useState<string>();
+  const appUpdate = useAppUpdate(Boolean(roomId));
   const [pendingPlayUrl, setPendingPlayUrl] = useState<string>();
   const pendingPlayUserAction = useRef(false);
   const [draft, setDraft] = useState('');
@@ -794,6 +796,7 @@ function WatchParty() {
 
   return (
     <View style={styles.appRoot}>
+    <AppUpdateDialog update={!roomId || tab === 'Profile' ? appUpdate.prompt : undefined} onClose={appUpdate.closePrompt} />
     <SafeAreaView style={styles.screen} edges={expanded ? [] : keyboardVisible ? ['top', 'left', 'right'] : undefined}>
       <Stack.Screen options={{ navigationBarHidden: expanded }} />
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} hidden={expanded} />
@@ -816,7 +819,7 @@ function WatchParty() {
               style={[StyleSheet.absoluteFill, { backgroundColor: colors.screen }]}
             />
             <View style={[styles.content, tab !== 'Profile' && styles.hidden]}>
-              <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} quickMessages={quickMessages} onQuickMessagesChange={setQuickMessages} vieFlixDomain={vieFlixConfig.domain} onVieFlixConfigChange={applyVieFlixConfig} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} visible={tab === 'Profile'} />
+              <PartyProfile account={account} roomId={roomId} connected={connected} bottomInset={dockInset} quickMessages={quickMessages} onQuickMessagesChange={setQuickMessages} vieFlixDomain={vieFlixConfig.domain} onVieFlixConfigChange={applyVieFlixConfig} appUpdate={appUpdate} onLogout={() => switchRoom()} onLeave={confirmLeaveRoom} onJoin={switchRoom} onBack={() => setTab('Browser')} visible={tab === 'Profile'} />
             </View>
 
             <View style={[styles.content, tab !== 'Browser' && styles.hidden]}>
