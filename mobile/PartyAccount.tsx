@@ -138,20 +138,21 @@ export function usePartyAccount() {
   return { session, restoring, error, authenticate, logout };
 }
 
-function Button({ label, onPress, disabled, icon, variant = 'secondary' }: {
-  label: string; onPress: () => void; disabled?: boolean; icon: keyof typeof Feather.glyphMap;
+function Button({ label, onPress, disabled, busy, icon, variant = 'secondary' }: {
+  label: string; onPress: () => void; disabled?: boolean; busy?: boolean; icon: keyof typeof Feather.glyphMap;
   variant?: 'primary' | 'secondary' | 'danger';
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const iconColor = variant === 'primary' ? colors.onBrand : variant === 'danger' ? colors.danger : colors.accent;
   return (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[
+    <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled }} disabled={disabled} onPress={onPress} style={[
       styles.partyButton,
       variant === 'primary' && styles.partyButtonPrimary,
       variant === 'danger' && styles.partyButtonDanger,
       disabled && styles.partyButtonDisabled,
     ]}>
-      <Feather name={icon} size={18} color={variant === 'primary' ? colors.onBrand : variant === 'danger' ? colors.danger : colors.accent} />
+      {busy ? <ActivityIndicator color={iconColor} size={18} style={styles.partyButtonSpinner} /> : <Feather name={icon} size={18} color={iconColor} />}
       <Text style={[styles.partyButtonText, variant === 'primary' && styles.partyButtonTextPrimary, variant === 'danger' && styles.partyButtonTextDanger]}>{label}</Text>
     </Pressable>
   );
@@ -263,7 +264,9 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   const historyRequest = useRef(0);
   const historyScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const historyScrollRoomRef = useRef<string | undefined>(undefined);
-  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(true);
+  const [updateSettingsOpen, setUpdateSettingsOpen] = useState(true);
   const [quickMessageDraft, setQuickMessageDraft] = useState('');
   const [domainDraft, setDomainDraft] = useState<string>();
   const [savingDomain, setSavingDomain] = useState(false);
@@ -299,7 +302,8 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
   useEffect(() => {
     if (!visible) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (selected) closeHistory();
+      if (settingsOpen) setSettingsOpen(false);
+      else if (selected) closeHistory();
       else if (!token && registering) {
         setRegistering(false);
         setError('');
@@ -307,7 +311,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
       return true;
     });
     return () => subscription.remove();
-  }, [visible, selected, token, registering, onBack]);
+  }, [visible, settingsOpen, selected, token, registering, onBack]);
   const passwordTooShort = password.length > 0 && password.length < 6;
   const submitDisabled = busy || !username.trim() || password.length < 6 || (registering && !nickname.trim());
 
@@ -407,7 +411,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
       'Phòng và lịch sử vẫn được giữ trên máy chủ. Thao tác này không ảnh hưởng đến danh sách của những người khác.',
       [
         { text: 'Hủy', style: 'cancel' },
-        { text: 'Xóa', style: 'destructive', onPress: () => { void removeRoomFromList(room); } },
+        { text: 'Xóa', style: 'destructive', icon: 'trash-2', onPress: () => { void removeRoomFromList(room); } },
       ],
     );
   }
@@ -449,21 +453,97 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
     setError('');
   }
 
+  const settingsButton = (
+    <Pressable accessibilityRole="button" accessibilityLabel="Cài đặt"
+      onPress={() => { Keyboard.dismiss(); setSettingsOpen(true); }} style={styles.iconButton}>
+      <Feather name="settings" size={20} color={colors.muted} />
+    </Pressable>
+  );
+
   return (
     <View style={[styles.screen, account.restoring ? styles.accountRestoring : styles.profileContent]}>
       {account.restoring ? (
         <View style={styles.loadingCard}>
           <LoadingIndicator accessibilityLabel="Đang tải tài khoản" size="large" />
         </View>
-      ) : account.session ? (
+      ) : settingsOpen ? (
         <>
           <View style={styles.profileHeader}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Quay lại hồ sơ"
+              onPress={() => setSettingsOpen(false)} style={styles.iconButton}>
+              <Feather name="arrow-left" size={20} color={colors.text} />
+            </Pressable>
+            <Text style={[styles.profileName, styles.profileIdentity]}>Cài đặt</Text>
+          </View>
+          <ScrollView {...scrollProps} style={styles.profileList} showsVerticalScrollIndicator={false}
+            contentContainerStyle={[styles.profileListContent, { paddingBottom: bottomInset + 12 }]}
+            keyboardShouldPersistTaps="handled">
+            {account.session && (
+              <View style={styles.quickSettingsCard}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: quickSettingsOpen }}
+                  onPress={() => setQuickSettingsOpen((open) => !open)} style={styles.quickSettingsHeading}>
+                  <Feather name="message-circle" size={19} color={colors.accent} />
+                  <Text style={[styles.quickSettingsTitle, styles.profileIdentity]}>Tin nhắn nhanh</Text>
+                  <Feather name={quickSettingsOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.muted} />
+                </Pressable>
+                {quickSettingsOpen && (
+                  <>
+                    <View style={styles.quickSettingsInputRow}>
+                      <TextInput onFocus={revealFocusedInput} keyboardAppearance={mode} accessibilityLabel="Tin nhắn nhanh mới" value={quickMessageDraft}
+                        onChangeText={setQuickMessageDraft} onSubmitEditing={addQuickMessage} returnKeyType="done"
+                        maxLength={80} placeholder="Nhập câu hoặc emoji" placeholderTextColor={colors.muted}
+                        style={styles.quickSettingsInput} />
+                      <Pressable accessibilityRole="button" accessibilityLabel="Thêm tin nhắn nhanh"
+                        disabled={!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())}
+                        onPress={addQuickMessage} style={[styles.quickSettingsAdd, (!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())) && styles.partyButtonDisabled]}>
+                        <Feather name="plus" size={19} color={colors.onBrand} />
+                      </Pressable>
+                    </View>
+                    <View style={styles.quickSettingsList}>
+                      {quickMessages.map((message) => (
+                        <View key={message} style={styles.quickSettingsChip}>
+                          <Text style={styles.quickSettingsChipText}>{message}</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Xóa ${message} khỏi tin nhắn nhanh`}
+                            hitSlop={6} onPress={() => onQuickMessagesChange(quickMessages.filter((item) => item !== message))}>
+                            <Feather name="x" size={15} color={colors.muted} />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </View>
+                  </>
+                )}
+              </View>
+            )}
+            {isAdmin && (
+              <View style={styles.quickSettingsCard}>
+                <View style={styles.quickSettingsHeading}>
+                  <Feather name="globe" size={19} color={colors.accent} />
+                  <Text style={styles.quickSettingsTitle}>Tên miền Vieflix</Text>
+                </View>
+                <View style={styles.quickSettingsInputRow}>
+                  <TextInput onFocus={revealFocusedInput} accessibilityLabel="Tên miền Vieflix" keyboardAppearance={mode}
+                    value={domainDraft ?? vieFlixDomain} onChangeText={setDomainDraft}
+                    onSubmitEditing={() => void saveVieFlixDomain()} editable={!savingDomain}
+                    autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="done"
+                    maxLength={257} placeholder="vieflix.mom" placeholderTextColor={colors.muted}
+                    style={styles.quickSettingsInput} />
+                  <Button label="Lưu" icon="save" variant="primary" busy={savingDomain}
+                    disabled={!canSaveDomain} onPress={() => void saveVieFlixDomain()} />
+                </View>
+              </View>
+            )}
+          </ScrollView>
+        </>
+      ) : account.session ? (
+        <>
+          {!selected && <View style={styles.profileHeader}>
             <View style={styles.profileAvatar}><Feather name="user" size={27} color={colors.brand} /></View>
             <View style={styles.profileIdentity}>
               <Text numberOfLines={1} style={styles.profileName}>{account.session.account.nickname}</Text>
               <Text numberOfLines={1} style={styles.handle}>@{account.session.account.username}</Text>
             </View>
             <ThemeToggle />
+            {settingsButton}
             <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất" disabled={!!reopeningRoomId} onPress={() => {
               showDialog('Đăng xuất?', roomId ? 'Bạn cũng sẽ rời phòng xem chung hiện tại.' : 'Bạn sẽ cần đăng nhập lại để sử dụng Party.', [
                 { text: 'Hủy', style: 'cancel' },
@@ -480,7 +560,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             }} style={styles.iconButton}>
               <Feather name="log-out" size={20} color={colors.muted} />
             </Pressable>
-          </View>
+          </View>}
 
           {selected ? (
             <View key={selected.room.id} style={styles.section}>
@@ -594,58 +674,6 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             </View>
           ) : (
             <View key="room-list" style={styles.section}>
-              {isAdmin && (
-                <View style={styles.quickSettingsCard}>
-                  <View style={styles.quickSettingsHeading}>
-                    <Feather name="globe" size={19} color={colors.accent} />
-                    <Text style={styles.quickSettingsTitle}>Tên miền Vieflix</Text>
-                  </View>
-                  <View style={styles.quickSettingsInputRow}>
-                    <TextInput accessibilityLabel="Tên miền Vieflix" keyboardAppearance={mode}
-                      value={domainDraft ?? vieFlixDomain} onChangeText={setDomainDraft}
-                      onSubmitEditing={() => void saveVieFlixDomain()} editable={!savingDomain}
-                      autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="done"
-                      maxLength={257} placeholder="vieflix.mom" placeholderTextColor={colors.muted}
-                      style={styles.quickSettingsInput} />
-                    <Button label={savingDomain ? 'Đang lưu…' : 'Lưu'} icon="save" variant="primary"
-                      disabled={!canSaveDomain} onPress={() => void saveVieFlixDomain()} />
-                  </View>
-                </View>
-              )}
-              <View style={styles.quickSettingsCard}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: quickSettingsOpen }}
-                  onPress={() => setQuickSettingsOpen((open) => !open)} style={styles.quickSettingsHeading}>
-                  <Feather name="message-circle" size={19} color={colors.accent} />
-                  <Text style={[styles.quickSettingsTitle, styles.profileIdentity]}>Tin nhắn nhanh</Text>
-                  <Feather name={quickSettingsOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.muted} />
-                </Pressable>
-                {quickSettingsOpen && (
-                  <>
-                    <View style={styles.quickSettingsInputRow}>
-                      <TextInput keyboardAppearance={mode} accessibilityLabel="Tin nhắn nhanh mới" value={quickMessageDraft}
-                        onChangeText={setQuickMessageDraft} onSubmitEditing={addQuickMessage} returnKeyType="done"
-                        maxLength={80} placeholder="Nhập câu hoặc emoji" placeholderTextColor={colors.muted}
-                        style={styles.quickSettingsInput} />
-                      <Pressable accessibilityRole="button" accessibilityLabel="Thêm tin nhắn nhanh"
-                        disabled={!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())}
-                        onPress={addQuickMessage} style={[styles.quickSettingsAdd, (!quickMessageDraft.trim() || quickMessages.includes(quickMessageDraft.trim())) && styles.partyButtonDisabled]}>
-                        <Feather name="plus" size={19} color={colors.onBrand} />
-                      </Pressable>
-                    </View>
-                    <View style={styles.quickSettingsList}>
-                      {quickMessages.map((message) => (
-                        <View key={message} style={styles.quickSettingsChip}>
-                          <Text style={styles.quickSettingsChipText}>{message}</Text>
-                          <Pressable accessibilityRole="button" accessibilityLabel={`Xóa ${message} khỏi tin nhắn nhanh`}
-                            hitSlop={6} onPress={() => onQuickMessagesChange(quickMessages.filter((item) => item !== message))}>
-                            <Feather name="x" size={15} color={colors.muted} />
-                          </Pressable>
-                        </View>
-                      ))}
-                    </View>
-                  </>
-                )}
-              </View>
               <GestureHandlerRootView style={styles.profileList}>
                 <GestureDetector gesture={roomPullGesture}>
                   <View collapsable={false} style={styles.roomListSection}>
@@ -749,6 +777,7 @@ export function PartyProfile({ account, roomId, connected, bottomInset, quickMes
             <View style={styles.authHeader}>
               <Text style={[styles.authTitle, styles.profileIdentity]}>{registering ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
               <ThemeToggle />
+              {settingsButton}
             </View>
             <View style={styles.authSwitch}>
               <Pressable accessibilityRole="tab" accessibilityState={{ selected: !registering }} onPress={() => { setRegistering(false); setError(''); }} style={[styles.authSwitchItem, !registering && styles.authSwitchSelected]}>
@@ -948,15 +977,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   muted: { color: colors.muted },
   partyTitle: { color: colors.text, fontSize: 28, fontWeight: '700' },
   loginGate: { gap: 16, paddingTop: 4 },
+  partyButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14, borderRadius: 13, backgroundColor: colors.surface },
+  partyButtonPrimary: { backgroundColor: colors.brand },
+  partyButtonDanger: { backgroundColor: colors.dangerSurface },
+  partyButtonDisabled: { opacity: 0.48 },
+  partyButtonSpinner: { width: 18, height: 18 },
   dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.55)' },
   dialogCard: { width: '100%', maxWidth: 460, maxHeight: '85%', gap: 14, borderRadius: 20, padding: 20, backgroundColor: colors.screen },
   dialogBody: { flexGrow: 0, flexShrink: 1 },
   dialogText: { color: colors.text, lineHeight: 22 },
   dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
-  partyButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 14, borderRadius: 13, backgroundColor: colors.surface },
-  partyButtonPrimary: { backgroundColor: colors.brand },
-  partyButtonDanger: { backgroundColor: colors.dangerSurface },
-  partyButtonDisabled: { opacity: 0.48 },
   partyButtonText: { color: colors.text, fontSize: 13, fontWeight: '600' },
   partyButtonTextPrimary: { color: colors.onBrand, fontWeight: '700' },
   partyButtonTextDanger: { color: colors.danger },
