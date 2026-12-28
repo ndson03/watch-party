@@ -194,24 +194,16 @@ function WatchParty() {
   const vieFlixPageScript = useMemo(() => createVieFlixPageScript(vieFlix), [vieFlix]);
   const vieFlixBrowserScript = useMemo(() => createVieFlixBrowserScript(vieFlix), [vieFlix]);
 
+  const startupConfigRequest = useRef<Promise<VieFlixConfig> | null>(null);
   useEffect(() => {
     let active = true;
-    let pending = false;
-    const refresh = async () => {
-      if (pending) return;
-      pending = true;
-      try {
-        const config = await partyRequest<VieFlixConfig>('/config/vieflix');
-        if (active) applyVieFlixConfig(config);
-      } catch {
-        // Keep using the last known domain until the server is reachable.
-      } finally {
-        pending = false;
-      }
-    };
-    void refresh();
-    const timer = setInterval(refresh, 30_000);
-    return () => { active = false; clearInterval(timer); };
+    startupConfigRequest.current ??= partyRequest<VieFlixConfig>('/config/vieflix');
+    void startupConfigRequest.current.then((config) => {
+      if (active) applyVieFlixConfig(config);
+    }).catch(() => {
+      // Keep the cached domain for this session.
+    });
+    return () => { active = false; };
   }, [applyVieFlixConfig]);
 
   const [quickMessages, setQuickMessages] = useState(defaultQuickMessages);
