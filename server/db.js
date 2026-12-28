@@ -12,7 +12,9 @@ async function initialize() {
       "previousDomains" text[] NOT NULL DEFAULT '{}',
       revision integer NOT NULL DEFAULT 0
     );
-    INSERT INTO vieflix_config (domain) VALUES ('vieflix.pro') ON CONFLICT DO NOTHING;
+    INSERT INTO vieflix_config (domain, "previousDomains") VALUES ('vieflix.my', ARRAY['vieflix.pro']) ON CONFLICT DO NOTHING;
+    UPDATE vieflix_config SET domain = 'vieflix.my', "previousDomains" = ARRAY['vieflix.pro'], revision = 1
+      WHERE domain = 'vieflix.pro' AND revision = 0;
     CREATE TABLE IF NOT EXISTS accounts (
       id uuid PRIMARY KEY, username text UNIQUE NOT NULL, nickname text NOT NULL, password text NOT NULL
     );
