@@ -231,11 +231,16 @@ export const createVieFlixPageScript = (vieFlix: VieFlixSource) => `
       };
     }
 
-    const candidates = 'button, a, h1.sr-only';
+    const candidates = 'button, a, span[role="button"], h1.sr-only, h2';
     const hiddenLabels = new Set(['vieflix', 'thông báo', 'chia sẻ', 'bình luận', 'yêu thích', 'cộng đồng']);
     const hideByLabel = (element) => {
       const label = element.textContent.trim().toLowerCase();
-      if (label === 'đăng nhập' || label === 'đăng ký') {
+      if (element.matches('h2') && /^b\u00ecnh lu\u1eadn(?: +[(][^)]*[)])?$/.test(label)) {
+        const panel = element.closest('.rounded-xl.border');
+        if (panel && !panel.querySelector('video, iframe, a[href^="/phim/"]')) {
+          (panel.parentElement?.matches('.pt-8.border-t') ? panel.parentElement : panel).setAttribute('data-watch-party-hidden', '');
+        }
+      } else if (label === 'đăng nhập' || label === 'đăng ký') {
         const trigger = element.closest('span.inline-block') || element;
         const prompt = trigger.parentElement;
         const target = prompt?.textContent.trim().toLowerCase() === 'vui lòng đăng nhập để tham gia bình luận.' ? prompt : trigger;
