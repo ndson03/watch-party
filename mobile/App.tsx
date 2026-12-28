@@ -13,7 +13,7 @@ import { playerPageScript } from './playerPage';
 import { LoadingIndicator } from './LoadingIndicator';
 import { PullRefreshIndicator } from './PullRefreshIndicator';
 import { ChatBubbleGradient, ChatGradientCell, ChatGradientViewport } from './ChatBubbleGradient';
-import { browsePullPrefix, createVieFlixBrowserScript, createVieFlixPageScript, createVieFlixSource, getPlaybackSource } from './videoSources';
+import { browsePullPrefix, createVieFlixBrowserScript, createVieFlixPageScript, createVieFlixSource, getPlaybackSource, vieFlixRedirect } from './videoSources';
 import { ThemeProvider, useTheme, type ThemeColors } from './theme';
 import { usePartyChat } from './usePartyChat';
 import { useAppUpdate } from './useAppUpdate';
@@ -178,19 +178,37 @@ function WatchParty() {
   const tabIndex = tabs.indexOf(tab);
   const [tabPosition] = useState(() => new Animated.Value(tabIndex));
   const account = usePartyAccount();
-  const [vieFlixConfig, setVieFlixConfig] = useState<VieFlixConfig>({ domain: 'vieflix.pro', previousDomains: [], revision: -1 });
+  const [vieFlixConfig, setVieFlixConfig] = useState<CachedVieFlixConfig>(readVieFlixConfig);
   const latestVieFlixConfig = useRef(vieFlixConfig);
+  const receivedServerConfig = useRef(false);
+  const saveVieFlixConfig = useCallback((config: CachedVieFlixConfig) => {
+    latestVieFlixConfig.current = config;
+    setVieFlixConfig(config);
+    void SecureStore.setItemAsync(vieFlixCacheKey, JSON.stringify(config)).catch(() => {});
+  }, []);
   const applyVieFlixConfig = useCallback((config: VieFlixConfig) => {
     const current = latestVieFlixConfig.current;
-    if (config.revision <= current.revision) return;
+    if (receivedServerConfig.current && config.revision <= current.revision) return;
+    receivedServerConfig.current = true;
+    if (current.domain === config.domain && current.revision === config.revision && JSON.stringify(current.previousDomains) === JSON.stringify(config.previousDomains)) return;
     if (config.domain !== current.domain) {
       browserCanGoBack.current = false;
       setBrowserLoadPhase('loading');
     }
-    latestVieFlixConfig.current = config;
-    setVieFlixConfig(config);
-  }, []);
-  const vieFlix = useMemo(() => createVieFlixSource(vieFlixConfig.domain), [vieFlixConfig.domain]);
+    saveVieFlixConfig(config.domain === current.domain ? { ...config, resolvedDomain: current.resolvedDomain } : config);
+  }, [saveVieFlixConfig]);
+  const { domain, resolvedDomain } = vieFlixConfig;
+  const vieFlix = useMemo(() => createVieFlixSource(domain, resolvedDomain), [domain, resolvedDomain]);
+
+  function handleVieFlixLoad(requested: string, loaded: string, title: string) {
+    if (vieFlix.siteUrlPattern.test(loaded)) return;
+    const target = vieFlixRedirect(requested, loaded, title);
+    const current = latestVieFlixConfig.current;
+    if (!target || current.domain !== domain || current.resolvedDomain !== resolvedDomain) return;
+    browserCanGoBack.current = false;
+    setBrowserLoadPhase('loading');
+    saveVieFlixConfig({ ...current, resolvedDomain: target });
+  }
   const vieFlixPageScript = useMemo(() => createVieFlixPageScript(vieFlix), [vieFlix]);
   const vieFlixBrowserScript = useMemo(() => createVieFlixBrowserScript(vieFlix), [vieFlix]);
 
@@ -281,7 +299,7 @@ function WatchParty() {
   useEffect(() => {
     if (tab !== 'Browser' || browserBusy) browserPull.setValue(0);
   }, [tab, browserBusy, browserPull]);
-  const { messages, unread, previews, readReceipts, typingUsers, presence, connected, historyLoaded, error: roomError, send, sendGif, sendReaction, sendTyping, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode, leaveRoom, retryJoinRoom } = usePartyChat(roomId, account.session?.token, showChatMessages && party && Boolean(roomId) && (!landscape || chatOpen || !playerReady), account.session?.account.id, account.session?.account.nickname);
+  const { messages, unread, previews, readReceipts, typingUsers, presence, connected, historyLoaded, error: roomError, send, sendGif, sendReaction, sendTyping, dismissPreview, playback, sourceVersion, sendPlayback, selectedSource, selectEpisode: sendEpisode, leaveRoom, retryJoinRoom } = usePartyChat(roomId, account.session?.token, showChatMessages && party && Boolean(roomId) && (!landscape || chatOpen || !playerReady), account.session?.account.id, account.session?.account.nickname);
   const messagePositions = useMemo(() => new Map(messages.map((message, index) => [message.id, index])), [messages]);
   const newestFirstMessages = useMemo(
     () => messages.filter((message) => message.kind === chatTab).reverse(),
@@ -292,6 +310,9 @@ function WatchParty() {
     () => newestFirstMessages.filter((message) => message.attachment?.type === 'gif' && !loadedGifIds.has(message.id)),
     [newestFirstMessages, loadedGifIds],
   );
+  const selectEpisode = useCallback((url: string, userAction: boolean) => {
+    sendEpisode(vieFlix.toServerUrl(url), userAction);
+  }, [sendEpisode, vieFlix]);
   const newestFirstIndexById = useMemo(
     () => new Map(newestFirstMessages.map((message, index) => [message.id, index])),
     [newestFirstMessages],
@@ -299,7 +320,7 @@ function WatchParty() {
   const lastOwnMessageId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'chat' && message.accountId === account.session?.account.id)?.id,
     [messages, account.session?.account.id]);
   const currentEpisodeUrl = selectedSource?.replace(/^https:\/\/(?:www\.)?([^/]+)\//, (origin, domain: string) =>
-    vieFlixConfig.previousDomains.includes(domain) ? vieFlix.home : origin);
+    domain === vieFlixConfig.domain || vieFlixConfig.previousDomains.includes(domain) ? vieFlix.home : origin);
   const playbackSource = currentEpisodeUrl ? getPlaybackSource(currentEpisodeUrl, vieFlix) : undefined;
   const partyUrl = playbackSource ? currentEpisodeUrl : undefined;
   const inPlayback = party && Boolean(partyUrl);
@@ -827,6 +848,7 @@ function WatchParty() {
                 injectedJavaScriptBeforeContentLoaded={vieFlixPageScript}
                 injectedJavaScript={vieFlixBrowserScript}
                 renderLoading={() => <></>}
+                onLoad={({ nativeEvent }) => handleVieFlixLoad(vieFlix.home, nativeEvent.url, nativeEvent.title)}
                 onLoadEnd={() => {
                   setBrowserLoadPhase((phase) => phase === 'timeout' ? phase : 'settled');
                   browserView.current?.injectJavaScript(`window.watchPartySetFrozen?.(${tab !== 'Browser'}); true;`);
@@ -938,6 +960,9 @@ function WatchParty() {
                       return false;
                     }
                     return true;
+                  }}
+                  onLoad={({ nativeEvent }) => {
+                    if (playbackSource === vieFlix) handleVieFlixLoad(partyUrl, nativeEvent.url, nativeEvent.title);
                   }}
                   onLoadStart={() => {
                     setPlayerReady(false);
@@ -1440,6 +1465,23 @@ function WatchParty() {
     </SafeAreaView>
     </View>
   );
+}
+
+const vieFlixCacheKey = 'watch-party-vieflix-v1';
+
+type CachedVieFlixConfig = VieFlixConfig & { resolvedDomain?: string };
+
+function readVieFlixConfig(): CachedVieFlixConfig {
+  try {
+    const saved = JSON.parse(SecureStore.getItem(vieFlixCacheKey) ?? 'null');
+    if (typeof saved?.domain === 'string' && /^[a-z0-9-]+(?:[.][a-z0-9-]+)+$/.test(saved.domain)
+      && (saved.resolvedDomain === undefined || (typeof saved.resolvedDomain === 'string' && /^[a-z0-9-]+(?:[.][a-z0-9-]+)+$/.test(saved.resolvedDomain)))
+      && Array.isArray(saved.previousDomains) && saved.previousDomains.every((item: unknown) => typeof item === 'string')
+      && Number.isInteger(saved.revision)) return saved;
+  } catch {
+    // Storage may be unavailable on first launch.
+  }
+  return { domain: 'vieflix.my', previousDomains: ['vieflix.pro'], revision: -1 };
 }
 
 export default function App() {

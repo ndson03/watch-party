@@ -11,10 +11,26 @@ export const phimFoe = {
   videoSelector: 'video.vjs-tech',
 };
 
-export function createVieFlixSource(domain: string) {
+export function vieFlixRedirect(requested: string, loaded: string, title: string) {
+  if (!/\bvieflix\b/i.test(title)) return;
+  try {
+    const from = new URL(requested);
+    const to = new URL(loaded);
+    if (to.protocol !== 'https:' || to.username || to.password || to.port ||
+      to.pathname !== from.pathname || to.hostname === from.hostname ||
+      !/^(?:www\.)?vieflix\.[a-z]{2,63}$/.test(to.hostname)) return;
+    return to.hostname;
+  } catch {
+    return;
+  }
+}
+
+export function createVieFlixSource(serverDomain: string, domain = serverDomain) {
+  const home = `https://${domain}/`;
   const origin = String.raw`^https://(?:www\.)?${domain.replace(/\./g, '\\.')}`;
   return {
-    home: `https://${domain}/`,
+    home,
+    toServerUrl: (url: string) => url.replace(new RegExp(origin + '/'), `https://${serverDomain}/`),
     siteUrlPattern: new RegExp(origin + '(?:[/?#]|$)'),
     playUrlPattern: new RegExp(origin + String.raw`/phim/[a-z0-9-]+/(?!trailer(?:[/?]|$))[a-z0-9-]+/?(?:\?[^#\s]*)?$`),
     playerSelector: '.art-video-player',
