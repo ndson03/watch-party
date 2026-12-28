@@ -1206,7 +1206,9 @@ function WatchParty() {
                             </AnimatedReactionBar>}
                             {ownMessage && message.id === lastOwnMessageId && (
                               <View style={styles.chatReadStatus}>
-                                <Feather name={seenByCount ? 'check-circle' : 'check'} size={14} color={seenByCount ? colors.accent : colors.muted} />
+                                {seenByCount
+                                  ? <MaterialCommunityIcons name="check-all" size={16} color={colors.accent} />
+                                  : <Feather name="check" size={14} color={colors.muted} />}
                                 <Text style={styles.chatReadStatusText}>{seenByCount ? 'Đã xem' : 'Đã gửi'}</Text>
                               </View>
                             )}
