@@ -153,10 +153,10 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
       leader.current = false;
       setConnected(false);
       setTypingUsers([]);
-      const pending = pendingMessages.current;
+      const pending = new Set(pendingMessages.current);
       if (pending.size) {
         setChat((current) => ({ ...current, messages: current.messages.filter((message) => !pending.has(message.id)) }));
-        pending.clear();
+        pendingMessages.current.clear();
       }
     });
     connection.on('CHAT_MESSAGE', (message: ChatMessage) => {
@@ -213,32 +213,27 @@ export function usePartyChat(roomId: string | undefined, token: string | undefin
     });
   }
 
-  function send(text: string) {
-    const content = text.trim();
-    if (!content || !connected || !socket.current?.connected) return false;
+  function sendMessage(content: string, attachment?: GifAttachment) {
+    if ((!content && !attachment) || !connected || !socket.current?.connected) return false;
     const connection = socket.current;
     const id = clientMessageId();
-    const optimistic: ChatMessage = { id, clientMessageId: id, roomId: roomId!, senderId: connection.id, accountId: accountId ?? '', nickname: nickname ?? '', content, kind: 'chat', createdAt: new Date().toISOString() };
+    const optimistic: ChatMessage = { id, clientMessageId: id, roomId: roomId!, senderId: connection.id, accountId: accountId ?? '', nickname: nickname ?? '', content, attachment, kind: 'chat', createdAt: new Date().toISOString() };
     pendingMessages.current.add(id);
     setChat((current) => ({ ...current, messages: [...current.messages, optimistic] }));
-    connection.timeout(5000).emit('CHAT_MESSAGE', { content, clientMessageId: id }, (error: Error | null, response: { ok?: boolean; message?: ChatMessage }) => {
+    const payload = attachment ?? { content };
+    connection.timeout(5000).emit(attachment ? 'CHAT_GIF' : 'CHAT_MESSAGE', { ...payload, clientMessageId: id }, (error: Error | null, response: { ok?: boolean; message?: ChatMessage }) => {
       if (error || !response?.ok || !response.message) settleOptimisticMessage(id);
       else settleOptimisticMessage(id, response.message);
     });
     return true;
   }
 
+  function send(text: string) {
+    return sendMessage(text.trim());
+  }
+
   function sendGif(gif: GifAttachment) {
-    if (!connected || !socket.current?.connected) return false;
-    const connection = socket.current;
-    const id = clientMessageId();
-    connection.timeout(5000).emit('CHAT_GIF', { ...gif, clientMessageId: id }, (error: Error | null, response: { ok?: boolean; message?: ChatMessage }) => {
-      if (error || !response?.ok || !response.message) return;
-      setChat((current) => current.messages.some((message) => message.id === response.message!.id)
-        ? current
-        : { ...current, messages: [...current.messages, response.message!] });
-    });
-    return true;
+    return sendMessage('', { ...gif, type: 'gif' });
   }
 
   function sendReaction(messageId: string, emoji: string) {

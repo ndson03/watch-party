@@ -305,11 +305,6 @@ function WatchParty() {
     () => messages.filter((message) => message.kind === chatTab).reverse(),
     [messages, chatTab],
   );
-  const [loadedGifIds, setLoadedGifIds] = useState<Set<string>>(() => new Set());
-  const gifMessagesToLoad = useMemo(
-    () => newestFirstMessages.filter((message) => message.attachment?.type === 'gif' && !loadedGifIds.has(message.id)),
-    [newestFirstMessages, loadedGifIds],
-  );
   const selectEpisode = useCallback((url: string, userAction: boolean) => {
     sendEpisode(vieFlix.toServerUrl(url), userAction);
   }, [sendEpisode, vieFlix]);
@@ -1089,13 +1084,6 @@ function WatchParty() {
                   )}
                   {!connected && !!roomError && <Text style={styles.chatConnectionHint}>{roomError}</Text>}
                   <ChatGradientViewport.Provider value={chatGradient}>
-                  <View pointerEvents="none" style={styles.gifPreloader}>
-                    {gifMessagesToLoad.map((message) => (
-                      <Image key={message.id} source={{ uri: message.attachment!.url }} autoplay
-                        onLoad={() => setLoadedGifIds((current) => current.has(message.id) ? current : new Set(current).add(message.id))}
-                        style={styles.gifPreloadImage} />
-                    ))}
-                  </View>
                   <Animated.FlatList
                     key={`${roomId}:${chatTab}`}
                     ref={chatList}
@@ -1126,7 +1114,6 @@ function WatchParty() {
                       </View>
                     ) : undefined}
                     renderItem={({ item: message }) => {
-                      if (message.attachment?.type === 'gif' && !loadedGifIds.has(message.id)) return null;
                       const activity = message.kind === 'activity';
                       const ownMessage = !activity && message.accountId === account.session?.account.id;
                       const timestamp = new Date(message.createdAt);
@@ -1185,6 +1172,7 @@ function WatchParty() {
                                   onLongPress={() => openReactionPicker(message.id, ownMessage)}
                                   style={[styles.gifMessage, ownMessage && styles.gifMessageOwn]}>
                                   <Image source={{ uri: message.attachment!.url }} contentFit="contain" autoplay
+                                    placeholder={{ uri: message.attachment!.previewUrl }} placeholderContentFit="contain"
                                     style={[styles.chatGif, { width: chatGifWidth, height: chatGifWidth / gifAspectRatio }]}
                                     accessibilityLabel={message.attachment!.title || 'GIF'} />
                                 </Pressable>
@@ -1565,8 +1553,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   playerPlaceholderIcon: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: colors.panel },
   retry: { alignSelf: 'flex-start', marginTop: 12, padding: 10, borderRadius: 8, backgroundColor: colors.selected },
   messages: { flex: 1, minHeight: 0, marginRight: -6, marginBottom: 8 },
-  gifPreloader: { position: 'absolute', top: 0, left: 0, width: 1, height: 1, opacity: 0 },
-  gifPreloadImage: { width: 1, height: 1 },
   messagesContent: { paddingVertical: 4 },
   messagesEmptyContent: { flexGrow: 1, justifyContent: 'center' },
   chatEmpty: { alignItems: 'center', gap: 8, paddingHorizontal: 10 },
