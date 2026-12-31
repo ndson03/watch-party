@@ -185,6 +185,7 @@ export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undef
         let expectedPaused;
         let expectedPausedUntil = 0;
         let pendingUserPlaybackAction;
+        let lastArtVideoClick = -Infinity;
         let userSeekPending = false;
         let userSeekTimer;
         const requestedUrl = new URL(${JSON.stringify(playUrl)});
@@ -275,10 +276,10 @@ export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undef
         }
 
         function getSeekTrack(target) {
-          const control = target.closest('.vjs-progress-control, .art-control-progress, .art-progress');
+          // ArtPlayer wraps the thumb and .art-control-progress inside .art-progress.
+          const control = target.closest('.vjs-progress-control, .art-progress');
           if (!control || !player?.contains(control)) return null;
-          if (control.matches('.vjs-progress-control')) return control.querySelector('.vjs-progress-holder');
-          return control.matches('.art-progress') ? control : control.querySelector('.art-progress');
+          return control.matches('.vjs-progress-control') ? control.querySelector('.vjs-progress-holder') : control;
         }
 
         function formatSeekTime(seconds) {
@@ -308,8 +309,9 @@ export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undef
           const seekTime = Number.isFinite(video.duration) && video.duration > 0
             ? progress * video.duration
             : (Number.isFinite(video.currentTime) ? video.currentTime : 0);
-          const left = Math.max(24, Math.min(playerRect.width - 24, event.clientX - playerRect.left));
           seekTip.textContent = formatSeekTime(seekTime);
+          const margin = seekTip.offsetWidth / 2 + 4;
+          const left = Math.max(margin, Math.min(playerRect.width - margin, event.clientX - playerRect.left));
           seekTip.style.left = left + 'px';
           seekTip.style.top = Math.max(42, trackRect.top - playerRect.top - 26) + 'px';
           seekTip.classList.add('is-visible');
@@ -356,8 +358,21 @@ export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undef
         function markUserPlaybackAction(event) {
           const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
           if (!target || !player?.contains(target)) return;
-          const seekControl = target.closest('.vjs-progress-control, .art-control-progress, .art-progress');
-          const toggleControl = target.closest('.vjs-play-control, .art-control-playAndPause, video.vjs-tech, video.art-video');
+          if (usesArtPlayer && target.matches(videoSelector)) {
+            // ArtPlayer shows controls on the first click and toggles playback on a second within 300 ms.
+            if (event.type !== 'click') return;
+            const now = performance.now();
+            if (now - lastArtVideoClick <= 320) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              return;
+            }
+            lastArtVideoClick = now;
+            return;
+          }
+          const seekControl = target.closest('.vjs-progress-control, .art-control-progress, .art-progress') ||
+            (event.type === 'click' && target.closest('.art-control-rewind-10, .art-control-forward-10'));
+          const toggleControl = target.closest('.vjs-play-control, .art-control-playAndPause, video.vjs-tech');
           if (!seekControl && !toggleControl) return;
           pendingUserPlaybackAction = {
             type: seekControl ? 'SEEK' : 'TOGGLE',
@@ -384,12 +399,19 @@ export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undef
           const state = remotePlayback;
           remotePlayback = undefined;
           if (state.episodeUrl !== location.pathname + location.search) return;
+          // A heartbeat from the previous leader can arrive before the local seek is sent.
+          const localSeek = video.seeking && pendingUserPlaybackAction?.type === 'SEEK' &&
+            pendingUserPlaybackAction.expiresAt >= performance.now();
+          if (state.heartbeat && (userSeekPending || localSeek)) return;
           const elapsed = state.isPlaying && Number.isFinite(state.receivedAt)
             ? Math.min(10, Math.max(0, (Date.now() - state.receivedAt) / 1000)) : 0;
           const targetTime = state.currentTime + elapsed;
           const drift = Math.abs(video.currentTime - targetTime);
           const seekThreshold = state.heartbeat ? (state.isPlaying ? 1.25 : 0.2) : 0.35;
           if (drift > seekThreshold) {
+            if (pendingUserPlaybackAction?.type === 'SEEK') pendingUserPlaybackAction = undefined;
+            clearTimeout(userSeekTimer);
+            userSeekPending = false;
             const seekTo = Number.isFinite(video.duration) ? Math.min(targetTime, video.duration) : targetTime;
             video.currentTime = seekTo;
           }
@@ -433,11 +455,8 @@ export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undef
               clearTimeout(userSeekTimer);
               userSeekTimer = setTimeout(() => {
                 userSeekPending = false;
-                if (video === player?.querySelector(videoSelector)) sendPlayback(video, 'SEEK', true);
+                if (!video.seeking && video === player?.querySelector(videoSelector)) sendPlayback(video, 'SEEK', true);
               }, 220);
-            }
-            if (userSeekPending) {
-              return;
             }
           });
           video.addEventListener('loadedmetadata', () => applyPlayback(video));
@@ -456,6 +475,7 @@ export function playerPageScript(vieFlix: VieFlixSource, playUrl: string | undef
         embedStatus.textContent = 'Nguồn nhúng không đồng bộ phát, dừng và tua';
 
         function clearPlayer() {
+          lastArtVideoClick = -Infinity;
           hideSeekTip();
           seekTip?.remove();
           seekTip = undefined;
